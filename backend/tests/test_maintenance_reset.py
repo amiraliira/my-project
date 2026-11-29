@@ -11,8 +11,8 @@ from uuid import uuid4
 
 from pak_maintenance.database import Database, DatabaseConfig, Connection
 from pak_maintenance.maintenance_reset import EMPTY_TABLES, PASSWORD_MARKER, prepare_reset_copy
-from pak_maintenance.migration import snapshot_sha256
-from test_migration import create_database
+from pak_maintenance.migration import MigrationError, snapshot_sha256, verify_schema8_snapshot_target
+from test_migration import SCHEMA_DIRECTORY, create_database
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,14 +43,14 @@ class MaintenanceResetTests(unittest.TestCase):
         shutil.rmtree(self.directory)
 
     def reset(self, **extra):
-        return prepare_reset_copy(self.source, self.target, expected_sha256=self.expected, schema_directory=ROOT / "schema", operator_code="003", **extra)
+        return prepare_reset_copy(self.source, self.target, expected_sha256=self.expected, schema_directory=SCHEMA_DIRECTORY, operator_code="003", **extra)
 
     def test_preserves_forms_schedules_passwords_and_checkpoint_but_clears_all_work(self):
         report = self.reset()
         self.assertTrue(report["sourceUnchanged"])
         self.assertEqual(snapshot_sha256(self.source), self.expected)
         database = Database(DatabaseConfig("sqlite", str(self.target), development=True))
-        database.verify_schema()
+        verify_schema8_snapshot_target(database)
         with database.connect() as c:
             for table in EMPTY_TABLES:
                 self.assertEqual(c.scalar("SELECT COUNT(*) FROM " + table), 0, table)
@@ -83,7 +83,7 @@ class MaintenanceResetTests(unittest.TestCase):
 
     def test_bad_backup_hash_or_existing_target_never_overwrites(self):
         with self.assertRaisesRegex(ValueError, "hash"):
-            prepare_reset_copy(self.source, self.target, expected_sha256="0" * 64, schema_directory=ROOT / "schema", operator_code="003")
+            prepare_reset_copy(self.source, self.target, expected_sha256="0" * 64, schema_directory=SCHEMA_DIRECTORY, operator_code="003")
         self.assertFalse(self.target.exists())
         self.target.write_bytes(b"preserve existing target")
         before = self.target.read_bytes()
@@ -91,6 +91,19 @@ class MaintenanceResetTests(unittest.TestCase):
             self.reset()
         self.assertEqual(self.target.read_bytes(), before)
         self.assertEqual(snapshot_sha256(self.source), self.expected)
+
+    def test_incomplete_frozen_guards_are_rejected_before_configuration_is_copied(self):
+        schema = self.directory / "incomplete-schema"
+        shutil.copytree(SCHEMA_DIRECTORY, schema)
+        (schema / "sqlite-archive-guards.sql").write_text("", encoding="utf-8")
+        with self.assertRaisesRegex(MigrationError, "unknown or missing schema-8 objects"):
+            prepare_reset_copy(self.source, self.target, expected_sha256=self.expected,
+                               schema_directory=schema, operator_code="003")
+        with closing(sqlite3.connect(self.target)) as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM users").fetchone()[0], 0)
+            self.assertEqual(c.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+        self.assertEqual(snapshot_sha256(self.source), self.expected)
+        self.assertFalse(self.target.with_suffix(".db.reset.json").exists())
 
     def test_failure_rolls_back_configuration_copy_and_never_touches_source(self):
         original = Connection.execute

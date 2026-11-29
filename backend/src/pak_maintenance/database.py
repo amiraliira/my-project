@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import random
 import re
 import sqlite3
 import time
@@ -533,7 +534,7 @@ class Database:
                     raise DatabaseCleanupError("The failed transaction could not be reliably rolled back; it will not be retried.") from None
                 raise
 
-    def run_transaction(self, operation: Callable[[Connection], T], *, max_attempts: int = 3) -> T:
+    def run_transaction(self, operation: Callable[[Connection], T], *, max_attempts: int = 6) -> T:
         """Retry only confirmed PostgreSQL aborts, after rollback and close.
 
         Operations must contain database work only. External effects cannot be
@@ -556,7 +557,11 @@ class Database:
                 )
                 if not confirmed_abort or attempt + 1 == max_attempts:
                     raise
-                time.sleep(min(0.02 * (2 ** attempt), 0.2))
+                # Independent serializable writes can conflict on predicate
+                # locks even when they change different rows. Jitter prevents
+                # a burst of aborted writers from retrying in lockstep.
+                ceiling = min(0.02 * (2 ** attempt), 0.2)
+                time.sleep(random.uniform(ceiling / 2, ceiling))
         raise AssertionError("Transaction retry bounds were not enforced.")
 
     def verify_schema(self, *, require_guards: bool = True, runtime_role: bool = True) -> None:

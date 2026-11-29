@@ -100,6 +100,8 @@ Expect source version `2.0.0rc13`, this backend's package path, installed depend
 
 This command validates local source, dependencies and settings. It does not open the database or prove that the database role/schema is correct. Do not start Uvicorn until this check passes. For missing seed files, use [runtime-data recovery](../docs/runtime-data/README.md); creating an empty `seed/` directory does not install PM documents.
 
+For a runtime-role startup error, follow the [effective runtime connection check](schema/README.md#verify-the-effective-runtime-connection-before-restarting). It distinguishes stale exports, a privileged login, an older core and an absent optional OEE module without changing the database. A passing local preflight alone does not resolve a database privilege error.
+
 ## 4. Start in the foreground
 
 From the same terminal:
@@ -115,10 +117,10 @@ Expected: `Application startup complete`. Startup now opens PostgreSQL and check
 In a second terminal:
 
 ```sh
-curl --fail --show-error -H 'Host: 192.168.12.92' http://127.0.0.1:5187/api/health
+curl --fail --show-error -H 'Host: 192.168.12.92' -H 'X-Forwarded-Proto: http' -H 'X-Forwarded-For: 127.0.0.1' http://127.0.0.1:5187/api/health
 ```
 
-Expect HTTP 200 JSON with `version: 2.0.0rc13`, `apiVersion: 8`, `schemaVersion: 12`, `packageRevision: 2` and capabilities `personnel-activity-drilldown` and `pm-routing-review`. The Host header must match `PAK_PUBLIC_URL`.
+Expect HTTP 200 JSON with `version: 2.0.0rc13`, `apiVersion: 8`, `schemaVersion: 12`, `packageRevision: 2` and capabilities `personnel-activity-drilldown` and `pm-routing-review`. The Host and forwarded protocol must match `PAK_PUBLIC_URL`. This direct loopback probe supplies the same metadata as the configured local proxy; it does not change Uvicorn's proxy trust.
 
 ## 5. Run detached and inspect logs
 

@@ -1,4 +1,4 @@
-"""Real router/session/domain integration using synthetic guarded schema 7.
+"""Real router/session/domain integration using synthetic guarded core schema 12.
 
 Uses a real isolated loopback PostgreSQL database with verified TLS and only
 synthetic rows. Router dispatch does not exercise browser, ASGI HTTP middleware

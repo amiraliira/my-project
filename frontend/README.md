@@ -34,6 +34,8 @@ Use pnpm 10 with the supplied lock file for a repeatable install. If the machine
 
 Expected: tests pass and TypeScript/Vite exit successfully. A failed build remains failed even if an older `dist/` exists. Publish only after the matching backend is healthy, using the [deployment guide](../deploy/README.md).
 
+The supplied revision-2 assets use the existing in-process/Terser build mode. To reproduce that mode on Linux, use `PAK_BUILD_IN_PROCESS=1 pnpm run build` after the same dependency install. In PowerShell, set `$env:PAK_BUILD_IN_PROCESS='1'` before the build. Standard Vite mode is supported too, but its minifier can produce different hashed filenames. Publish one complete build and refresh the source manifest through the release packaging workflow; do not mix assets from different builds. Updating the server with the supplied `dist/` needs no frontend rebuild.
+
 ## Troubleshooting
 
 | Failure | Check |

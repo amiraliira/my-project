@@ -15,6 +15,7 @@ from pak_maintenance.database import DatabaseConfig
 from pak_maintenance.pm_pdf import render_template_pdf
 
 AVAILABLE = all(importlib.util.find_spec(name) for name in ('fastapi', 'httpx', 'reportlab', 'arabic_reshaper', 'bidi'))
+PDF_AVAILABLE = AVAILABLE and importlib.util.find_spec('pypdf') is not None
 if AVAILABLE:
     import httpx
 
@@ -127,7 +128,7 @@ class UpdateHttpTests(unittest.IsolatedAsyncioTestCase):
         self.services.pm.edit_template.assert_not_called()
 
 
-@unittest.skipUnless(AVAILABLE, 'Install PDF runtime dependencies')
+@unittest.skipUnless(PDF_AVAILABLE, 'Install PDF runtime dependencies and the pypdf test dependency')
 class UpdatePdfTests(unittest.TestCase):
     def test_pdf_is_current_revision_and_rendering_does_not_mutate_form(self):
         from pypdf import PdfReader

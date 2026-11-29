@@ -15,4 +15,4 @@ There is one operating guide per area. Use the table below rather than combining
 | Understand current application behavior | [Feature reference](features.md) |
 | Understand code boundaries, tests and delivery rules | [Development](development/README.md) |
 
-Old release narratives, superseded setup guides, screenshots and historical test JSON are kept in a separate review archive. They are not installed as additional operating instructions. Current checks and limitations accompany the delivery's external verification report.
+The source delivery contains the guides linked above. Private configuration, PM originals and operational backups are supplied by the preserved installation, as described in the runtime-data guide. Historical portable launchers are not prerequisites for the manual Linux update.

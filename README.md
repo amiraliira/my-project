@@ -13,6 +13,8 @@ PAK **2.0.0-rc.13, delivery revision 2** adds a redesigned management workspace,
 | Enable the optional OEE module | [OEE](backend/oee/README.md) |
 | Build or troubleshoot the frontend | [Frontend](frontend/README.md) |
 | Locate PM originals, private settings and backups | [Runtime data](docs/runtime-data/README.md) |
+| Preserve the working rc12 data during the upgrade | [Data preservation](docs/runtime-data/README.md#preserve-rc12-data-when-updating-to-rc13) |
+| Run and interpret all local release checks | [Test workflow](docs/development/README.md#test-workflow) |
 | Understand the application and development process | [Documentation](docs/README.md) |
 
 Start with the [deployment guide](deploy/README.md#update-the-working-installation). After a verified backup, **core schema 11** requires **11-to-12**. **Core schema 10** requires **10-to-11**, then **11-to-12**. Install the matching backend and supplied frontend build after the database checks pass. The update preserves existing reports and their categories, including projects. Keep the working private settings, PM originals and any installed OEE v1 module.

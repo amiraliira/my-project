@@ -2,12 +2,14 @@
 
 [Project README](../../README.md) · [Backend](../README.md) · [Database upgrade and backup](../schema/README.md) · [Nginx deployment](../../deploy/README.md)
 
-PAK rc13 requires **core schema 12**. The optional **OEE module uses version 1**.
+PAK **2.0.0-rc.13, delivery revision 2** requires **core schema 12**. The optional **OEE module uses version 1**.
 Verify the core schema and backend startup before activating OEE.
 
 **Already using OEE successfully? No OEE SQL is required for this revision.**
 Keep the existing version-1 module, line definitions and daily sheets. The
 installation transaction below applies only when all four OEE tables are absent.
+
+An rc12 installation with OEE v1 keeps its existing lines, daily sheets and immutable revisions through the [required core upgrade](../schema/README.md#3-apply-only-the-required-migrations). Preserve its current database, selected private `backend.env`, PM originals and verified backups. Do not reinstall OEE, reset accounts or reimport PM as part of that upgrade. Core health and a visible OEE menu do not establish that the module is active in the connected database.
 
 This is a manual procedure for the Linux Docker host. It uses `FanipakDB`,
 `pak_maintenance`, owner `admin`, runtime `pak`, and this release at
@@ -19,9 +21,7 @@ automation is required.
 
 ## Diagnose before activating anything
 
-Use the **same private configuration as the running backend**. Do not source the
-file as shell code. This command opens PostgreSQL only for read-only checks; it
-does not install OEE, change privileges, import PM data or modify any records.
+Use the **same private configuration as the running backend**, preserving its actual path and contents. Set `PAK_ENV_FILE` explicitly; a file named `backend.env` is not discovered automatically. Do not source it as shell code. First run the local preflight, which opens no database:
 
 ```sh
 cd "$HOME/Desktop/PAK-Project/backend"
@@ -29,7 +29,7 @@ export PAK_ENV_FILE="$HOME/Desktop/PAK-data/backend.env"
 python -B tools/check_installation.py --config
 ```
 
-After that local check succeeds:
+After that local check succeeds, run the read-only database diagnostic. It does not install OEE, change privileges, import PM or modify records:
 
 ```sh
 python -B tools/check_database.py --json
@@ -60,14 +60,14 @@ An unreadable configuration or connection also exits 1 with a redacted error.
 Complete core validation and metadata inspection use read-only transactions;
 repeat the diagnosis after concurrent maintenance or a configuration change.
 The human-readable form is `python -B tools/check_database.py`. Send diagnostic
-output for review rather than sending the private `backend.env` file.
+output for private review rather than sending the private `backend.env` file. **STOP** on a wrong database/login, core error, partial module or unexpected permissions; use the next step for that reported status rather than running activation blindly.
 
 ## 1. Confirm prerequisites
 
 1. For an actual module installation, stop all PAK writers during the maintenance window; see the [database backup procedure](../schema/README.md#2-back-up-the-current-database).
 2. Complete its [native backup and restore drill](../schema/README.md#2-back-up-the-current-database).
 3. [Upgrade and verify core schema **12**](../schema/README.md#3-apply-only-the-required-migrations). Keep the backup path in the same terminal.
-4. Confirm `pak` is the existing limited runtime role and `admin` owns the schema.
+4. Confirm `pak` is the existing limited runtime role and `admin` owns the schema. Substitute the inspected actual container/database/role names consistently if they differ from the examples.
 
 ```sh
 cd "$HOME/Desktop/PAK-Project/backend"
@@ -131,16 +131,17 @@ COMMIT;
 SQL
 ```
 
-Expected: `COMMIT`, with no errors. Existing core rows and passwords remain
+Expected: exit code zero and `COMMIT`, with no errors. Existing core rows and passwords remain
 unchanged. Do not run the raw creation file twice or run it outside this explicit
 transaction. Its historical module version remains 1 across supported core
-upgrades; this delivery's activation prerequisites are core 12.
+upgrades; this delivery's activation prerequisites are core 12. **STOP** on any error, retain it and inspect the actual module state before retrying. Do not delete existing OEE objects to satisfy an absence check.
 
 ## 3. Verify the module and runtime access
 
 ```sh
 docker exec -i FanipakDB psql -X -v ON_ERROR_STOP=1 -U admin -d pak_maintenance <<'SQL'
 BEGIN READ ONLY;
+SELECT current_database() AS database_name,current_user AS inspection_user;
 SELECT version AS core_schema_version FROM public.schema_version;
 SELECT version AS oee_module_version FROM public.oee_module;
 SELECT tgname,tgenabled FROM pg_trigger
@@ -152,9 +153,14 @@ SELECT table_name,
  has_table_privilege('pak','public.'||table_name,'INSERT') AS can_insert,
  has_table_privilege('pak','public.'||table_name,'UPDATE') AS can_update,
  has_table_privilege('pak','public.'||table_name,'DELETE') AS can_delete,
- has_table_privilege('pak','public.'||table_name,'TRUNCATE') AS can_truncate
+ has_table_privilege('pak','public.'||table_name,'TRUNCATE') AS can_truncate,
+ has_table_privilege('pak','public.'||table_name,'TRIGGER') AS can_trigger
 FROM information_schema.tables WHERE table_schema='public'
  AND table_name IN ('oee_module','oee_lines','oee_sheets','oee_sheet_revisions')
+ORDER BY table_name;
+SELECT 'oee_lines' AS table_name,count(*) AS row_count FROM public.oee_lines
+UNION ALL SELECT 'oee_sheets',count(*) FROM public.oee_sheets
+UNION ALL SELECT 'oee_sheet_revisions',count(*) FROM public.oee_sheet_revisions
 ORDER BY table_name;
 COMMIT;
 SQL
@@ -162,7 +168,7 @@ SQL
 
 Expected core **12**, OEE **1**, two enabled (`O` or `A`) guards, and:
 
-| Table | SELECT | INSERT | UPDATE | DELETE / TRUNCATE |
+| Table | SELECT | INSERT | UPDATE | DELETE / TRUNCATE / TRIGGER |
 | --- | --- | --- | --- | --- |
 | `oee_module` | true | false | false | false |
 | `oee_lines` | true | true | true | false |
@@ -172,7 +178,7 @@ Expected core **12**, OEE **1**, two enabled (`O` or `A`) guards, and:
 The runtime role is the limited PostgreSQL login `pak`, not the website admin
 account. Diagnose conflicting configuration or inherited database authority using
 the [runtime-role section](../schema/README.md#runtime-database-role). Do not
-shell-source the private `.env` or use its runtime password for owner maintenance.
+shell-source the selected private configuration or use its runtime password for owner maintenance. For an existing rc12 OEE module, record these counts before and after the core update while writers are stopped; existing lines, sheets and revisions must be preserved.
 
 For an existing complete module with **missing** grants, its schema owner can
 run only the three `GRANT` lines from step 2, then repeat this verification.
@@ -181,6 +187,8 @@ investigate those sources rather than issuing `GRANT ALL` or deleting history.
 Do not turn `pak` into the table owner. The two immutable evidence guards must
 remain enabled.
 
+From the same selected runtime configuration, repeat `python -B tools/check_database.py --json`. Expect exit code **0**, `status: ready`, `coreVerified: true`, core marker `[12]`, OEE marker `[1]`, both enabled guards and matching limited runtime rights. A new module normally has zero lines/sheets; an existing module retains its recorded counts. **STOP** if these checks fail; owner SQL success alone does not prove runtime access.
+
 ## 4. Start the application and use OEE
 
 Follow [backend startup](../README.md), then verify the API before opening the
@@ -188,10 +196,12 @@ matching rc13 frontend. Sign in as a **planner** to define OEE lines and enter
 daily sheets, or as **head** to view lines, daily results and reports. Other roles
 do not gain OEE access merely because the database tables exist.
 
-Define an active line with its applicable equipment mapping, then open the daily
-sheet and enter the actual production and stoppage data. Technical stoppage is
-the availability loss; CIP remains part of operating time under the agreed
-definition. No sample production data is inserted by activation.
+1. As planner, define an active line, its products and applicable equipment/components. Enter standard product rates when OEE/performance values are required; missing rates remain visibly unknown.
+2. Open a daily morning/night sheet. Enter shift times, production and rejected counts, and any stops. Enter an explicit zero when production or rejects are zero. The server checks counts, stop/shift overlaps and the recorded line-version snapshot.
+3. Save a draft while the shift is incomplete. Final submission requires explicit product counts and a finished shift. Correcting a final sheet requires a reason and creates another immutable revision.
+4. As head, open daily sheets and a date/line report. Report totals use final sheets; drafts remain labelled in the list. The head can read, while the planner writes. Other roles do not gain these rights through their website administrator status.
+
+Only technical stoppage reduces run time: **run minutes = shift minutes − technical-stop minutes**. CIP/planned and nontechnical intervals remain part of run time. No sample production data is inserted by activation. Rehearse entry and correction with generated local data before the operator's approved real workflow; record exactly what was checked without claiming company-server activation from a local test.
 
 ## 5. Troubleshooting
 
@@ -199,7 +209,7 @@ definition. No sample production data is inserted by activation.
 - **Core schema mismatch:** use the database migration procedure first; do not
   edit a marker to force startup.
 - **OEE not installed:** confirm this is the same database configured in the
-  active backend `.env`. Check all four tables and restart the backend after
+  selected private `backend.env` (or the identified legacy `.env` fallback). Check all four tables and restart the backend after
   successful activation.
 - **Permission denied / failed limited-role check:** use `admin` for maintenance
   and `pak` for normal FastAPI execution, with the scoped grants above.
@@ -209,8 +219,4 @@ definition. No sample production data is inserted by activation.
   Nginx `/api` routing in the [deployment README](../../deploy/README.md); SQL will
   not replace a cached UI.
 
-The existing `tools/enable_oee.py --owner-config ... --runtime-user pak` is a
-maintenance alternative for operators who already have a protected schema-owner
-TOML and native backup binaries configured. It requires current core schema 12.
-`--local-root` belongs to the historical disposable test launcher; do not use it
-for this company database. Choose one activation method, not both.
+Use this single procedure for the reported Linux/Docker installation. Historical portable local-test launchers and their payload paths are not prerequisites for this update.

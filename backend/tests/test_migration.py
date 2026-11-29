@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from pak_maintenance.database import Connection, Database, DatabaseConfig, SchemaMismatchError
+from pak_maintenance.database import Connection, Database, DatabaseConfig
 from pak_maintenance.migration import MigrationError, TABLES, migrate_snapshot, snapshot_sha256, verify_schema8_snapshot_target
 from pak_maintenance.local_postgres import _create_private_directory
 
@@ -306,16 +306,24 @@ VALUES('review','one','supervisor','create-template','',NULL,'{}','synthetic','p
     def test_missing_target_guard_fails_before_any_copy(self):
         with self.db.transaction() as c:
             c.execute("DROP TRIGGER guard_approval_evidence_insert")
-        with self.assertRaises(SchemaMismatchError):
+        with self.assertRaisesRegex(MigrationError, "unknown or missing schema-8 objects"):
             self.run_migration()
         self.assert_target_empty(guards=False)
+        with self.db.connect() as c:
+            self.assertEqual(c.scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='guard_approval_evidence_insert'"), 0)
+        self.assertEqual(snapshot_sha256(self.source), self.expected)
 
     def test_unknown_target_trigger_is_rejected_before_any_copy(self):
         with self.db.transaction() as c:
             c.execute("CREATE TRIGGER surprise AFTER INSERT ON legacy_records BEGIN SELECT 1; END")
         with self.assertRaisesRegex(MigrationError, "unknown"):
             self.run_migration()
-        self.assert_target_empty()
+        self.assert_target_empty(guards=False)
+        with self.db.connect() as c:
+            self.assertEqual(c.scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='surprise'"), 1)
+        with self.assertRaisesRegex(MigrationError, "unknown or missing schema-8 objects"):
+            verify_schema8_snapshot_target(self.db)
+        self.assertEqual(snapshot_sha256(self.source), self.expected)
 
     def test_session_epoch_overflow_is_rejected_and_rolled_back(self):
         with closing(sqlite3.connect(self.source)) as raw, raw:

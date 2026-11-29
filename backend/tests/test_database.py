@@ -489,6 +489,40 @@ class PostgreSQLBoundaryTests(unittest.TestCase):
             with self.subTest(attempts=attempts), self.assertRaises(ValueError):
                 database.run_transaction(lambda c: "result", max_attempts=attempts)
 
+    def test_default_retry_budget_recovers_after_five_confirmed_aborts_with_bounded_jitter(self):
+        for use_upper_bound in (False, True):
+            driver = ScriptedDriver([{"commit_error": ScriptedPgError("40001")} for _ in range(5)])
+            database = scripted_database(driver)
+            bounds = []
+            def choose_delay(lower, upper):
+                # Backoff starts only after the previous attempt has been
+                # rolled back and its connection has been disposed.
+                self.assertTrue(driver.connections[-1].closed)
+                self.assertEqual(driver.connections[-1].events[-1][0], "ROLLBACK")
+                bounds.append((lower, upper))
+                return upper if use_upper_bound else lower
+            with self.subTest(use_upper_bound=use_upper_bound), \
+                    patch("pak_maintenance.database.random.uniform", side_effect=choose_delay), \
+                    patch("pak_maintenance.database.time.sleep") as sleeper:
+                self.assertEqual(database.run_transaction(lambda c: "committed result"), "committed result")
+            self.assertEqual(len(driver.connections), 6)
+            self.assertEqual(bounds, [(0.01, 0.02), (0.02, 0.04), (0.04, 0.08), (0.08, 0.16), (0.1, 0.2)])
+            self.assertEqual([call.args[0] for call in sleeper.call_args_list],
+                             [bound[1 if use_upper_bound else 0] for bound in bounds])
+            self.assertEqual(driver.connections[-1].events[-1][0], "COMMIT")
+            self.assertTrue(all(raw.closed for raw in driver.connections))
+
+    def test_default_retry_budget_still_raises_after_six_confirmed_aborts(self):
+        driver = ScriptedDriver([{"commit_error": ScriptedPgError("40001")} for _ in range(6)])
+        database = scripted_database(driver)
+        with patch("pak_maintenance.database.time.sleep") as sleeper:
+            with self.assertRaises(ScriptedPgError):
+                database.run_transaction(lambda c: "uncommitted result")
+        self.assertEqual(len(driver.connections), 6)
+        self.assertEqual(sleeper.call_count, 5)
+        self.assertTrue(all(raw.closed for raw in driver.connections))
+        self.assertTrue(all(raw.events[-1][0] == "ROLLBACK" for raw in driver.connections))
+
 
 class SchemaInspectionTests(unittest.TestCase):
     def test_exported_data_free_schema12_is_verified_without_mutation(self):

@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import socket
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -24,9 +25,9 @@ class ReleasePostgreSQLTests(unittest.TestCase):
     def setUp(self):
         config,self.owner=fresh_database(self,prefix='release')
         self.config=replace(config,development=False)
-        self.home=ROOT.parents[2]/'work'/('itqa-'+uuid4().hex[:8])
-        self.home.mkdir()
-        self.addCleanup(shutil.rmtree,self.home)
+        temporary=tempfile.TemporaryDirectory(prefix='pak-release-postgresql-')
+        self.addCleanup(temporary.cleanup)
+        self.home=Path(temporary.name)
         shared=self.home/'shared'
         for name in ('seed/pm-originals','certificates','backups'):
             (shared/name).mkdir(parents=True)

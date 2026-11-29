@@ -2,7 +2,7 @@
 
 [Start](../README.md) · [Backend runbook](../backend/README.md) · [Database](../backend/schema/README.md) · [Frontend](../frontend/README.md) · [Runtime data](../docs/runtime-data/README.md)
 
-This is the single update procedure for the reported Linux installation. The operator runs the commands. Examples preserve the working paths and use a separate extracted release at `~/Desktop/PAK-Project`.
+This is the single update procedure for the reported Linux installation. An authorized operator runs these commands on that host. Examples preserve the working paths and use a separate release folder at `~/Desktop/PAK-Project`. Local tests and a GitHub commit do not establish that the company installation has been updated.
 
 ## Update the working installation
 
@@ -20,30 +20,84 @@ Release **2.0.0-rc.13, delivery revision 2** uses API **8**, core schema **12** 
 
 Compared with rc12, rc13 adds Assigned Work and CM, the combined and category activity reports, personnel activity by hall, the review interface for PM responsibility and the redesigned management workspace. From rc13 revision 1 with valid core 12, revision 2 needs the new backend and frontend files only.
 
-### 1. Verify and preserve
+### What happens to the rc12 data
 
-Verify the complete extracted release before editing it:
+| Existing item | During this update |
+| --- | --- |
+| PostgreSQL database and runtime login | Continue using the same database and limited login. No replacement database, reset or initial import is part of the update. |
+| Users, passwords, completed reports, grades, time and consumed parts | Retain the existing rows and password hashes. The new source does not regrade old work or convert stored prices. |
+| PM templates, edits, plans, issued forms, archives and assignments | Retain their identities and history. A new responsibility review screen does not itself transfer a form or change its execution team. |
+| PM original documents and metadata | Preserve the complete private seed folder separately from the database dump. Source-only downloads do not contain these documents. |
+| Existing OEE v1 lines, sheets and revisions | Preserve them; skip OEE creation SQL. A missing module has its own activation procedure after the core update. |
+| Database structure | Apply only the guarded migrations selected by the actual core marker. Core 10-to-11 updates PM routing guards/indexes; 11-to-12 expands allowed work categories. |
+
+The verified native backup and its isolated restore rehearsal protect recovery; the before/after inspection checks preservation while writers are stopped. Follow the [rc12 data checklist](../docs/runtime-data/README.md#preserve-rc12-data-when-updating-to-rc13) for the private files and settings. Record counts and password-hash fingerprints privately; matching counts alone do not prove every record is identical. Keep the verified backup and inspect representative historical reports, scores, PM downloads and OEE history before acceptance.
+
+Complete the seven gates below in order. A failed gate means **STOP**: keep the working files and current database, retain the error, and resolve it before continuing. Do not combine commands from an older release guide.
+
+### 1. Verify the exact release before changing the installation
+
+Record the **full 40-character Git commit SHA** agreed for this delivery from its GitHub commit page. A moving `main` branch or the page label `rc13` is not an exact release identifier. Obtain the complete Git checkout or ZIP for that commit into the separate release folder; do not extract over the active backend.
+
+For a Git checkout, inspect its identity and local changes:
+
+```sh
+cd "$HOME/Desktop/PAK-Project"
+git remote -v
+git rev-parse --verify HEAD
+git status --porcelain
+```
+
+Expect repository `https://github.com/amiraliira/my-project`, the agreed full SHA, and no status output. For a ZIP, record the full commit SHA used in its GitHub download URL and the archive checksum supplied with the handoff. A ZIP has no Git history; the source check below validates its contents, not where it came from.
+
+Verify the complete release before editing it:
 
 ```sh
 cd "$HOME/Desktop/PAK-Project"
 python3 -B tools/verify_source.py
 ```
 
-Expect `successful: true`, `applicationVersion: 2.0.0-rc.13` and `handoffRevision: 2`. Keep the current code and UI available. Preserve `~/Desktop/PAK-data/backend.env`, seed files and backups. Record the current health response and inspect the database marker using the [database guide](../backend/schema/README.md#1-inspect-the-current-installation).
+Expect exit code zero and JSON with `successful: true`, `applicationVersion: 2.0.0-rc.13` and `handoffRevision: 2`. This checks the matching frontend build as part of the delivery. **STOP** on a missing file, checksum mismatch, wrong revision or unreviewed local change; obtain a fresh complete copy of the agreed commit.
 
-If the old backend uses `~/Desktop/backend/.env` directly, put a protected copy in the private runtime folder and set `PAK_ENV_FILE` to that copy. Keep the contents of the working settings. See the [settings check](../backend/README.md#2-select-the-private-configuration).
+### 2. Preserve private files and identify what is running
 
-### 2. Stop the intended backend
+Record the current application health, active backend/UI paths, Python environment and selected configuration path. Inspect the actual schema with the [read-only database inspection](../backend/schema/README.md#1-inspect-the-current-installation). Keep the old source, UI and dependency state available for rollback.
 
-Stop the foreground process with Ctrl+C, or inspect and stop the recorded detached PID using the [backend runbook](../backend/README.md#5-run-detached-and-inspect-logs). Keep PostgreSQL and Nginx running. Stop other application writers during the maintenance window.
+Preserve these private items outside the release and public UI:
 
-### 3. Back up and upgrade the database
+- The active `~/Desktop/PAK-data/backend.env`, including its real database settings and approved scheduling/backup settings.
+- The complete configured seed parent containing **both** `pm-import.json` and `pm-originals/`, with original names and bytes.
+- Existing backups, required TLS CA files and logs. The database backup in gate 3 does not contain these files.
 
-Complete the [backup and restore drill](../backend/schema/README.md#2-back-up-the-current-database) while all writers are stopped. Follow the [migration steps](../backend/schema/README.md#3-apply-only-the-required-migrations) for the inspected marker. Core 10 needs 10-to-11 followed by 11-to-12. Core 11 needs only 11-to-12. A valid core 12 can proceed to verification.
+If the old backend uses `~/Desktop/backend/.env`, preserve a protected copy outside the active source and explicitly select it using `PAK_ENV_FILE` before replacing that source. Follow the [configuration procedure](../backend/README.md#2-select-the-private-configuration) and [runtime-data checks](../docs/runtime-data/README.md). Never replace real settings with `.env.example`, shell-source the environment file, or upload these private files to GitHub.
 
-### 4. Replace one complete backend folder
+**STOP** if the active configuration, real PM files, database identity or recoverable old installation cannot be identified.
 
-After verification and shutdown, stage a complete backend copy before switching the active folder. Use the same Linux terminal for both blocks.
+### 3. Stop writers, back up, and prove the backup restores
+
+Stop the foreground backend with Ctrl+C, or inspect and stop the recorded detached PID using the [backend runbook](../backend/README.md#5-run-detached-and-inspect-logs). Stop all other PAK writers and schedulers for the maintenance window. Keep PostgreSQL and the existing Nginx running.
+
+Complete the [native backup and isolated restore rehearsal](../backend/schema/README.md#2-back-up-the-current-database) in the extracted release's `backend/` folder. Keep the same terminal open so its backup-path variables remain available. Never restore the rehearsal over the working database or point the application at it.
+
+Expect each dump/restore command to exit zero, a nonempty readable archive, and matching core/OEE markers, recorded row counts, account count and password-hash fingerprint in the restored target. **STOP** if any writer remains active, backup/restore fails or preservation checks differ. A filename or successful archive listing alone does not prove a restorable backup.
+
+### 4. Upgrade only the inspected core schema
+
+With writers still stopped, the schema owner follows the [versioned migration steps](../backend/schema/README.md#3-apply-only-the-required-migrations). Use the database inspected and backed up above, with the owner account for maintenance and the separate limited account for application runtime.
+
+| Inspected core marker | Run | Required result |
+| --- | --- | --- |
+| Exactly one row `10` | `postgresql-upgrade-10-to-11.sql`, inspect, then `postgresql-upgrade-11-to-12.sql` | First exactly one row `11`, then exactly one row `12` |
+| Exactly one row `11` | `postgresql-upgrade-11-to-12.sql` | Exactly one row `12` |
+| Exactly one row `12` | No core SQL | Verify the complete schema/runtime contract |
+| `8` or `9` | Use the database guide's older-version appendix to reach `10` first | Check each committed marker before the next step |
+| Missing, multiple or any other marker | No migration | **STOP** and investigate |
+
+Expect each required script to exit zero. Repeat the [preservation inspection](../backend/schema/README.md#4-verify-preservation-before-restarting): existing business counts, accounts/password fingerprint and installed OEE marker must remain consistent. **STOP** after any error; inspect the actual marker before retrying. Do not create a marker, initialize a replacement database or activate OEE to bypass a core error.
+
+### 5. Switch one complete backend and check its configuration
+
+After the previous gates pass, stage a complete backend copy before switching the active folder. Use the same Linux terminal for both blocks.
 
 ```sh
 PAK_UPDATE_STAMP=$(date +%Y%m%d-%H%M%S)
@@ -61,29 +115,90 @@ mv "$HOME/Desktop/backend" "$PAK_OLD_BACKEND" &&
   mv "$PAK_NEW_BACKEND" "$HOME/Desktop/backend"
 ```
 
-The old source is preserved, while the active source is one complete release. The private runtime directory is not inside either source folder. If your working configuration was still `backend/.env`, select and preserve that actual file before this replacement; do not assume the new folder contains it.
+The old source is preserved. Keep the private runtime directory outside both source folders. Activate the existing environment, select the preserved configuration, install this release's pinned dependencies if needed, then run the [local preflight](../backend/README.md#3-run-the-local-preflight):
 
-### 5. Check and start
+```sh
+source "$HOME/Desktop/venv/bin/activate"
+cd "$HOME/Desktop/backend"
+export PAK_ENV_FILE="$HOME/Desktop/PAK-data/backend.env"
+export PAK_SCHEDULING_ENABLED=false
+export PAK_AUTOMATIC_BACKUP_ENABLED=false
+python -m pip install -r requirements.txt
+python -m pip check
+python -B tools/check_installation.py --config
+```
 
-Follow the [backend runbook](../backend/README.md) with the existing environment and private configuration: local preflight, foreground startup, direct health, then detached run if desired. The preflight now shows the selected configuration source and names of environment overrides.
+Use the actual preserved paths when they differ. The two temporary process overrides keep PM scheduling and automatic backups stopped during validation; leave the approved values in the private file intact. Expect no broken pip requirements, source version `2.0.0rc13`, the new backend package path, the correct private configuration source and valid seed paths. Review other exported override names; a stale shell variable can override a corrected file. This check does not connect to PostgreSQL. **STOP** on import, dependency, configuration or seed-path errors. For missing `__version__`, restore the complete matching backend with its real `src/pak_maintenance/__init__.py`; do not create an empty file or invent a version.
 
-Expect HTTP 200 JSON from backend `2.0.0rc13`, package revision `2`, API `8`, schema `12` and capabilities `personnel-activity-drilldown` and `pm-routing-review`. Once this passes, publish the supplied frontend build using the section below.
+### 6. Start manually, check health, then publish the matching UI
 
-### 6. Accept the update
+From that same terminal, start the intended backend in the foreground:
 
-From a client computer, check:
+```sh
+python -m uvicorn app.main:app --host 127.0.0.1 --port 5187 --workers 1 --no-proxy-headers
+```
+
+Expect `Application startup complete`. In another terminal, probe the backend using the configured HTTP public origin and the forwarding metadata required by this release's proxy adapter:
+
+```sh
+curl --fail --show-error \
+  -H 'Host: 192.168.12.92' \
+  -H 'X-Forwarded-Proto: http' \
+  -H 'X-Forwarded-For: 127.0.0.1' \
+  http://127.0.0.1:5187/api/health
+```
+
+If the existing public origin uses HTTPS or another host, use that configured host and scheme in this diagnostic. Expect HTTP 200 JSON with `version: 2.0.0rc13`, `packageRevision: 2`, `apiVersion: 8`, `schemaVersion: 12`, and capabilities `personnel-activity-drilldown` and `pm-routing-review`.
+
+After this passes, back up the existing UI and [publish this same release's supplied `frontend/dist/`](#publish-a-changed-frontend). Reuse the working proxy. From a client computer, check its public route:
 
 ```sh
 curl --fail --show-error http://192.168.12.92/api/health
 ```
 
-1. Sign in with an existing account. Open a historical project and download a PM original.
-2. Open report registration and confirm Assigned Work accepts a hall and CM asks for equipment.
-3. In Reports, choose a category and open one hall. In personnel performance as the chief, open one person and then one hall. Compare the period and participation minutes with a completed report.
-4. As a supervisor, open an eligible pending report and verify every required teammate grade enables the decision control. Use the test installation for a trial submission.
-5. Open the PM routing review and inspect the current responsible users before making any transfers. Open an existing OEE sheet if the module is installed.
+Expect the same health contract through the public route and the matching rc13 frontend after reloading. **STOP** on startup failure, non-JSON health, an unexpected contract or a mismatched UI. Keep normal users and other writers out until acceptance. For a detached process, first stop the foreground process, then use the [single detached-run procedure](../backend/README.md#5-run-detached-and-inspect-logs).
 
-If the update fails, keep writers stopped and preserve the error and current data. There is no automatic schema downgrade. An older backend requires its matching database schema. Rehearse rollback into an isolated target from the verified pre-upgrade backup and switch only after review. Later data reconciliation needs an explicit plan.
+### 7. Accept the workflows and record what was actually checked
+
+First rehearse writes using generated data in a separate test installation. On the company installation, inspect existing records and downloads; perform real edits, transfers, imports or activation only through the operator's approved workflow.
+
+| Check | Expected behavior |
+| --- | --- |
+| Existing account and history | Existing login works; historical reports/categories and PM originals remain readable |
+| Supervisor's own report | No self-awarded supervisor grade; the head can grade from `0` to `9` |
+| Eligible teammates and review | Authorized teammate grades accept `0` to `3`, including zero; permitted time/part corrections and direct approval retain evidence |
+| Categories and charts | CM requires equipment; Assigned Work accepts a hall; category/date filters and clickable chart details agree with their reports |
+| Personnel activity | A person, then a hall, opens reports for the chosen period with matching participation minutes |
+| PM ownership and forms | Review Abbaspour's actual assignments before selecting Mehrabi/Energy; review future plans and untouched open forms separately; test adding/removing activities and PDF export |
+| Parts import | A synthetic XLSX preview preserves exact codes and rial prices; apply only a reviewed test import in the isolated installation |
+| Optional OEE | Planner can define lines and enter sheets; head can read reports; CIP/nontechnical time remains part of run time; final reports use final sheets and preserve history |
+
+OEE activation is a **separate** [owner-run procedure](../backend/oee/README.md). A working version-1 module needs no reinstall. If it is absent, report OEE as unavailable until its own backup, activation and role checks pass; changing a setting or passing core health does not prove OEE is active. Do not claim actual PM reassignment, company-server OEE activation or production acceptance from local tests.
+
+Record the delivered full SHA, version/revision, backup paths, before/after core/OEE markers, health results, tested roles/workflows and remaining failures or untested items. After acceptance, stop the validation process. In the same selected environment, remove only these temporary overrides so the preserved private file supplies its approved values:
+
+```sh
+unset PAK_SCHEDULING_ENABLED PAK_AUTOMATIC_BACKUP_ENABLED
+python -B tools/check_installation.py --config
+```
+
+Confirm the intended scheduling and backup settings, then restart exactly one backend using the foreground command in gate 6 or the linked detached-run procedure. Repeat both health checks before releasing normal users and other writers. If this installation intentionally obtains these settings from process variables instead of the private file, restore the previously recorded approved values explicitly before restarting.
+
+## If a gate fails
+
+Keep the error, current data, old source/UI and verified backup. Use the decision below before retrying:
+
+| Point of failure | Decision |
+| --- | --- |
+| Source verification or private files, before SQL | Keep the working installation; obtain the complete correct source or recover the missing private materials |
+| Backup or restore rehearsal | Keep writers stopped; make a verified backup before any migration |
+| Migration | Inspect the committed marker and SQL error; do not assume earlier steps rolled back or rerun initialization |
+| Backend import/configuration | Use the backend runbook; SQL and broader database grants do not repair missing source or a wrong configuration path |
+| Backend succeeds, public route/UI fails | Inspect the existing proxy, document root and cache; keep backend/UI versions coordinated |
+| Rollback after a committed migration | An older backend requires its matching schema: rehearse a restore into an isolated target, verify the old source/dependencies/UI with it, then review an explicit switch |
+| New business data exists after the update | Preserve it and plan reconciliation; an old backup must not overwrite later work |
+
+There is no automatic schema downgrade. Do not drop the current database, reset passwords or import an old PM baseline as a recovery shortcut.
 
 ## Install on a new host from a verified backup
 
@@ -146,7 +261,7 @@ Nginx expects `UI/index.html`, not `UI/dist/index.html`. Keep the backup during 
 ## Diagnose the route
 
 ```sh
-curl -i -H 'Host: 192.168.12.92' http://127.0.0.1:5187/api/health
+curl -i -H 'Host: 192.168.12.92' -H 'X-Forwarded-Proto: http' -H 'X-Forwarded-For: 127.0.0.1' http://127.0.0.1:5187/api/health
 curl -i http://192.168.12.92/api/health
 ```
 

@@ -110,7 +110,8 @@ this rehearsal because `--no-owner --no-privileges` was intentional. Do not poin
 the application at this rehearsal database. Keep it until the update is accepted;
 this guide does not automatically delete it.
 
-Also preserve the active backend `.env`, PM seed folder containing both
+Also preserve the actual selected private `backend.env` (or the identified legacy
+backend `.env`), PM seed folder containing both
 `pm-import.json` and `pm-originals/`, and any other configured external data.
 The PostgreSQL dump does not contain these files. See [backend setup](../README.md).
 
@@ -273,6 +274,13 @@ still need to pass. Successful complete backend startup is the final runtime gat
 
 ### Correct only the identified mismatch
 
+If startup reports `The runtime database account must not have administrative,
+replication or row-security bypass privileges`, the database connection reached
+the runtime-role check. This does **not** establish a valid complete schema:
+schema CREATE authority, owner-role membership, individual table rights and later
+evidence/routing/category checks still have to pass. Do not rerun a migration or
+change a schema marker solely because of this role error.
+
 | Observation | Action |
 | --- | --- |
 | Runtime selected `admin`, while a valid `pak` login exists | Correct the selected private file or stale process override, then restart the intended API. Do not alter the administrator role. |
@@ -281,6 +289,55 @@ still need to pass. Successful complete backend startup is the final runtime gat
 | `pak` owns or inherits ownership of tables | Plan an explicit ownership/membership correction with the maintenance operator. A `GRANT` does not remove ownership. |
 | A required table right is absent | Grant the specific required right as the schema owner. Do not grant ownership, `TRUNCATE`, `TRIGGER` or `ALL PRIVILEGES`. |
 | `pak` is absent | Provision it once using the following optional section. Do not recreate a working role or reset an existing password. |
+
+When configuration selects `admin`, edit only the identified private configuration
+with a local editor: set `PAK_DB_USER=pak` and use the **existing pak login's**
+password for `PAK_DB_PASSWORD`. Keep the database name, host, port and approved
+transport settings. Clear the stale process overrides above and repeat preflight
+in the same terminal that will start Uvicorn. Do not change the maintenance
+account's privileges or copy its password into the runtime profile.
+
+Only when inspection confirms that `pak` is the dedicated application login and
+has inappropriate administrative flags, its authorized maintenance operator can
+remove those flags in the interactive `admin` session:
+
+```sql
+ALTER ROLE pak NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+```
+
+This preserves its password and existing business rows. It does not correct
+ownership, inherited role membership or PUBLIC grants. Review those separately;
+`REVOKE CREATE ON SCHEMA public FROM pak` removes only a direct grant and cannot
+prove that effective CREATE authority is gone. Repeat the read-only inspection
+after each identified correction.
+
+### Verify the effective runtime connection before restarting
+
+After preflight succeeds, from the same backend folder and selected private
+configuration, run the read-only diagnostic:
+
+```sh
+python -B tools/check_database.py --json
+```
+
+Check `configurationFile`, `processOverrides`, the actual connected `login`,
+`coreMarkers`, `runtimeRole`, `publicSchemaCreate`, `ownedPublicTables` and
+`coreVerified`. This command opens PostgreSQL but never repairs permissions,
+imports PM files, migrates data or changes a password. Interpret the result:
+
+| Status / exit code | Meaning and next step |
+| --- | --- |
+| `ready` / `0` | Core 12 and optional OEE 1 pass the diagnostic; continue to foreground startup. |
+| `oee-missing` / `2`, with `coreVerified: true` | Core is verified; OEE is absent in this database. Core startup can proceed. Activate OEE only through its separate guide if required. |
+| `runtime-privileged` / `1` | The effective runtime login still has forbidden authority; return to the mismatch inspection above. |
+| `core-upgrade-required` or `core-invalid` / `1` | Follow the inspected core-schema decision; a role correction alone is insufficient. |
+| `oee-partial` / `3` or `oee-permissions` / `4` | Preserve existing OEE data and follow the OEE guide's diagnosis before accepting the update. |
+
+Keep the diagnostic output private when it contains installation details. Then
+use the [foreground startup and health check](../README.md#4-start-in-the-foreground).
+For this delivery, expect **2.0.0rc13, revision 2, API 8 and core schema 12**;
+rc12/API 7/core 10 output identifies an older backend. Successful startup and the
+matching health response remain required after the read-only diagnostic.
 
 ### Provision a missing login on an existing verified schema 12
 

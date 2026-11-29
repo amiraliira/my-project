@@ -2,6 +2,8 @@
 
 No live deletion, trigger disabling, overwrite, startup migration or guessed PM
 activation. The operator swaps the verified result only after stopping the app.
+This archived helper produces schema 8 using explicitly supplied frozen
+schema-8 initialization and guards; it is not a current-schema reset or upgrade.
 """
 from contextlib import closing
 from datetime import date, datetime, timezone
@@ -14,7 +16,8 @@ from uuid import uuid4
 
 from .common import dumps, loads
 from .database import Connection, Database, DatabaseConfig
-from .migration import LEGACY_TABLES, _iter_rows, _normalize, _source_path, _verify_source, snapshot_sha256
+from .migration import (LEGACY_TABLES, _iter_rows, _normalize, _source_path,
+                        _verify_source, snapshot_sha256, verify_schema8_snapshot_target)
 from .network_policy import validate_file_path
 from .pm_calendar import month_key
 
@@ -68,6 +71,7 @@ def prepare_reset_copy(source, target, *, expected_sha256, schema_directory, ope
             for name in ("sqlite-ledger-guards.sql", "sqlite-pm-guards.sql", "sqlite-evidence-guards.sql", "sqlite-archive-guards.sql"):
                 fresh.executescript((schema_directory / name).read_text(encoding="utf-8"))
         database = Database(DatabaseConfig("sqlite", str(target), development=True))
+        verify_schema8_snapshot_target(database)
         with database.transaction() as destination:
             for table in CONFIG_TABLES:
                 spec = specs[table]
@@ -112,7 +116,7 @@ def prepare_reset_copy(source, target, *, expected_sha256, schema_directory, ope
                 raise ValueError("Operational rows remain in the reset output")
             if destination.scalar("SELECT COUNT(*) FROM pm_weekly_plans WHERE active<>0") or destination.scalar("SELECT COUNT(*) FROM plans WHERE active<>0"):
                 raise ValueError("PM issuance was not fully paused")
-        database.verify_schema()
+        verify_schema8_snapshot_target(database)
         with database.connect() as checked:
             if checked.scalar("PRAGMA integrity_check") != "ok":
                 raise ValueError("Reset output failed integrity verification")

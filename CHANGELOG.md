@@ -1,5 +1,17 @@
 # Changelog
 
+## rc13 revision 2 - verification follow-up (2026-11-26)
+
+- Retry confirmed PostgreSQL serialization/deadlock aborts up to six times with bounded randomized backoff. Rollback and connection disposal remain mandatory; uncertain commit outcomes are never replayed.
+- Keep the archived schema-8 reset-copy helper on its frozen schema-8 contract. Reject incomplete historical guards before copying configuration; this helper is not the rc12 update procedure.
+- Repair the test-report destination and distinguish passing, failing, empty and skipped runs, including class hooks and subtests. Use an owned temporary release-test directory and an explicit PDF-inspection dependency check.
+- Complete the rc12 preservation, staged source switch, manual startup, health, acceptance and rollback instructions. Pause PM scheduling and automatic backups during validation, then restore the approved settings deliberately.
+- Clarify optional OEE diagnosis, installation only when absent, runtime permissions and preservation of existing lines/sheets. Remove unavailable archive references and correct the current configuration paths.
+
+The 2026-11-29 runbook review also replaces older rc12 diagnostic advice: select the literal private configuration without shell execution, separate runtime and owner authentication, inspect effective privileges, and require rc13/API 8/core 12 health. Application privilege guards remain enforced.
+
+Application version/revision, API 8, core schema 12 and optional OEE 1 are unchanged. Identify this follow-up by its full Git commit SHA. Local checks do not establish company-server acceptance.
+
 ## rc13 - delivery revision 2 (2026-11-22)
 
 - Refine the management layout and preserve the five work categories plus the combined chart.
