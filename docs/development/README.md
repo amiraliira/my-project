@@ -47,7 +47,7 @@ Implement and review one cohesive behavior before adding unrelated requests. Dem
 
 - The acceptance scenario works and existing data/authorization behavior is preserved.
 - Changed behavior has focused tests, including invalid input and relevant role boundaries.
-- Persistence/SQL changes have disposable native PostgreSQL verification; SQLite-only tests are insufficient for PostgreSQL behavior.
+- New schemas, migrations and database-backed features use native PostgreSQL. Run their integration tests against a disposable PostgreSQL database.
 - UI changes pass applicable Node tests, TypeScript and production build, with visual interaction checks when layout or navigation changes.
 - Documentation has one operational entry point per area, valid links and commands matching the delivered paths.
 - The complete deliverable passes its source manifest and starts through the documented entry point.
@@ -79,7 +79,7 @@ python -m pip install httpx pypdf cryptography
 python -m pip check
 ```
 
-Offline fixture/import tests also require SQLite with its WAL-reset corruption fix: **3.51.3 or newer**, **3.50.7 or newer in the 3.50 branch**, or **3.44.6 or newer in the 3.44 branch**. Check the actual `sqlite3.sqlite_version` in the chosen interpreter. Use a reviewed patched Python/SQLite runtime if it is older; do not bypass the guard or report the affected tests as passing. This requirement concerns offline fixtures only; the hosted application still requires PostgreSQL.
+The historical snapshot import, backup and adapter tests require SQLite with its WAL-reset corruption fix: **3.51.3 or newer**, **3.50.7 or newer in the 3.50 branch**, or **3.44.6 or newer in the 3.44 branch**. Check `sqlite3.sqlite_version` in the chosen interpreter. Use a reviewed patched Python/SQLite runtime for those offline tests. PostgreSQL runs the application and the schema 11 and 12 integration tests.
 
 Use a normal development interpreter/virtual environment for the complete suite. Its subprocess tests need ordinary current-directory imports and the installed editable backend package. Windows embedded Python with an isolated `._pth` profile does not provide that environment by default. Windows local-portable tests also require the same real user profile for DPAPI credential protection and PostgreSQL child processes; a restricted execution identity failing those checks is an environment failure, not a reason to disable encryption.
 

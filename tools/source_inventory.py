@@ -29,8 +29,8 @@ def required_contract_files(release):
         required.add('backend/schema/' + name)
     if release['coreSchemaVersion'] >= 11:
         required.update({
-            'backend/schema/postgresql-v11.sql', 'backend/schema/sqlite-v11.sql',
-            'backend/schema/postgresql-pm-routing-v11.sql', 'backend/schema/sqlite-pm-routing-v11.sql',
+            'backend/schema/postgresql-v11.sql',
+            'backend/schema/postgresql-pm-routing-v11.sql',
             'backend/schema/postgresql-upgrade-10-to-11.sql',
             'backend/src/pak_maintenance/pm_routing_contract.py',
             'backend/src/pak_maintenance/pm_routing_migration.py',
@@ -39,7 +39,7 @@ def required_contract_files(release):
         })
     if release['coreSchemaVersion'] >= 12:
         required.update({
-            'backend/schema/postgresql-v12.sql', 'backend/schema/sqlite-v12.sql',
+            'backend/schema/postgresql-v12.sql',
             'backend/schema/postgresql-upgrade-11-to-12.sql',
             'backend/src/pak_maintenance/work_categories.py',
             'backend/src/pak_maintenance/work_category_contract.py',
