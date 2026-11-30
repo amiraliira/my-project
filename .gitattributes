@@ -1,0 +1,2 @@
+# The source manifest checks the exact bytes shared by Git and the release ZIP.
+* -text
