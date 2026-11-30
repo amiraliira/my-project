@@ -51,7 +51,7 @@ def verify(root=ROOT):
         "backend/src/pak_maintenance/__init__.py", "backend/tools/check_installation.py",
         "backend/src/pak_maintenance/settings.py", "README.md", "RELEASE.json",
         "backend/README.md", "backend/schema/README.md", "backend/oee/README.md",
-        "deploy/README.md", "docs/README.md", "docs/features.md",
+        "deploy/README.md", "docs/features.md", ".gitattributes",
         "docs/development/README.md", "docs/runtime-data/README.md",
         "tools/source_inventory.py", "tools/package_source.py", "backend/.env.example",
         "backend/src/pak_maintenance/application.py", "backend/src/pak_maintenance/api.py",

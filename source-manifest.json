@@ -12,17 +12,21 @@
       "bytes": 222,
       "sha256": "f6936a267c35ed4d38ab7ec6046e31813b1ed6a48cfe42ff44b879fb4acb0306"
     },
+    ".gitattributes": {
+      "bytes": 88,
+      "sha256": "74440485564473ab04e0044da17566a249aad52270e33d23a3b71764fbc38a41"
+    },
     ".gitignore": {
       "bytes": 240,
       "sha256": "d335402a60be831a1f81ea32287bcfbe017dac01d9a14229a03d45d7e441779e"
     },
     "CHANGELOG.md": {
-      "bytes": 4652,
-      "sha256": "eeb7dc2654a2568dab56135e92a4ffbe4a1536ec2311932b8fbca009b35ced9b"
+      "bytes": 5264,
+      "sha256": "01ec4043f86af5a01597fce9b0be4c9addd9024c8883c469a3238644532a5b90"
     },
     "README.md": {
-      "bytes": 4146,
-      "sha256": "13098d811d212b770aa7f6938261483bc9a2747f8f33f0643d2d2e1e6d73db4c"
+      "bytes": 3439,
+      "sha256": "e13f46a3e0c231abf0f082acf43498c7cc57fd0aa67330337b73b44d25b1187a"
     },
     "RELEASE.json": {
       "bytes": 1555,
@@ -945,8 +949,8 @@
       "sha256": "45429119699c59fcbdb951317a2c00e727917d8fe4dcfd1a1ab1eb881a46cf51"
     },
     "deploy/README.md": {
-      "bytes": 21204,
-      "sha256": "7e519ca443ab39b2e80db19cb094f1155650e3b1419255cb78bc704d55e59eef"
+      "bytes": 21316,
+      "sha256": "05f9a3103a4e67d5093ddc9b28a955e3c2c2c982405bf259803c25dd226eae9b"
     },
     "deploy/nginx/api-location.example.conf": {
       "bytes": 3442,
@@ -956,17 +960,13 @@
       "bytes": 7244,
       "sha256": "dd806ba01b3447c3ba4d4d5e4c3c2736fddaf652860fbde86568172255a0cae4"
     },
-    "docs/README.md": {
-      "bytes": 1114,
-      "sha256": "ccfa3ee6d096aea038c5b42249d398486190ff3af0f9da39e0863d5252ab62f8"
-    },
     "docs/development/README.md": {
-      "bytes": 17288,
-      "sha256": "9a74b65ff162b8850bcb0b23ccdcc65d5a8c65902597574cd63f83f8e10cb63d"
+      "bytes": 17401,
+      "sha256": "f35cc6d102558909f6e65f472e6d4bf354faa29dc836003cb0601c8c2e255473"
     },
     "docs/features.md": {
-      "bytes": 6993,
-      "sha256": "8e0b1a23d3ca77ea70ce8a55c8caa8d3611270da1b984f6fb12c8b095be102bd"
+      "bytes": 6996,
+      "sha256": "61165ff27bcf95193a34352b33754251d2ed3b7c782f665fa7388643e1e9bf18"
     },
     "docs/runtime-data/README.md": {
       "bytes": 6947,
@@ -1710,7 +1710,7 @@
     },
     "tools/verify_source.py": {
       "bytes": 4913,
-      "sha256": "d32ea464692c0462d27a11d66926cd68cc09078b9d06cc0faf61dda5631f0d47"
+      "sha256": "7cb7afbaef652ec0f08ee8e025a551ec773097dd3c29dd63604debd76bea88ff"
     }
   }
 }

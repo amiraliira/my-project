@@ -8,6 +8,8 @@ This is the single update procedure for the reported Linux installation. An auth
 
 Release **2.0.0-rc.13, delivery revision 2** uses API **8**, core schema **12** and optional OEE **1**. Apply only the owner-run migrations required by the inspected schema. Deploy the backend and supplied frontend build from the same archive. Reuse the working database, private configuration, database roles and any installed OEE v1 module.
 
+The PostgreSQL-only follow-up uses the same core migration path. A verified core 12 skips the core SQL in gate 4. See the [changelog](../CHANGELOG.md#rc13-revision-2---postgresql-and-upgrade-follow-up-2026-11-30).
+
 ### What to install from rc12
 
 | Item | Action |
@@ -37,7 +39,7 @@ Complete the seven gates below in order. A failed gate means **STOP**: keep the 
 
 ### 1. Verify the exact release before changing the installation
 
-Record the **full 40-character Git commit SHA** agreed for this delivery from its GitHub commit page. A moving `main` branch or the page label `rc13` is not an exact release identifier. Obtain the complete Git checkout or ZIP for that commit into the separate release folder; do not extract over the active backend.
+Record the **full 40-character Git commit SHA** agreed for this delivery from its GitHub commit page. Obtain the complete checkout or ZIP for that commit into the separate release folder. Keep the active backend available for the staged switch in gate 5.
 
 For a Git checkout, inspect its identity and local changes:
 
@@ -48,7 +50,7 @@ git rev-parse --verify HEAD
 git status --porcelain
 ```
 
-Expect repository `https://github.com/amiraliira/my-project`, the agreed full SHA, and no status output. For a ZIP, record the full commit SHA used in its GitHub download URL and the archive checksum supplied with the handoff. A ZIP has no Git history; the source check below validates its contents, not where it came from.
+Expect repository `https://github.com/amiraliira/my-project`, the agreed full SHA, and no status output. For a ZIP, record the full source commit SHA and the checksum supplied with the handoff. Both the checkout and the extracted ZIP use the same source verification command below.
 
 Verify the complete release before editing it:
 

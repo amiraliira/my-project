@@ -2,22 +2,20 @@
 
 PAK **2.0.0-rc.13, delivery revision 2** adds a redesigned management workspace, person-to-hall activity review, and PM responsibility review. It includes the five work categories and combined activity report from revision 1.
 
+For an existing installation, start with the [deployment guide](deploy/README.md#update-the-working-installation). It covers the exact GitHub revision, backup, schema check, backend switch and frontend publication in order.
+
 ## Choose your task
 
 | Task | One authoritative guide |
 | --- | --- |
-| Update the currently working installation | [Deployment](deploy/README.md#update-the-working-installation) |
 | Install on a prepared Linux host using a verified PAK backup | [New host](deploy/README.md#install-on-a-new-host-from-a-verified-backup) |
 | Configure, check and run FastAPI manually | [Backend](backend/README.md) |
 | Back up, inspect or explicitly upgrade the database | [Database](backend/schema/README.md) |
 | Enable the optional OEE module | [OEE](backend/oee/README.md) |
 | Build or troubleshoot the frontend | [Frontend](frontend/README.md) |
-| Locate PM originals, private settings and backups | [Runtime data](docs/runtime-data/README.md) |
-| Preserve the working rc12 data during the upgrade | [Data preservation](docs/runtime-data/README.md#preserve-rc12-data-when-updating-to-rc13) |
-| Run and interpret all local release checks | [Test workflow](docs/development/README.md#test-workflow) |
-| Understand the application and development process | [Documentation](docs/README.md) |
-
-Start with the [deployment guide](deploy/README.md#update-the-working-installation). After a verified backup, **core schema 11** requires **11-to-12**. **Core schema 10** requires **10-to-11**, then **11-to-12**. Install the matching backend and supplied frontend build after the database checks pass. The update preserves existing reports and their categories, including projects. Keep the working private settings, PM originals and any installed OEE v1 module.
+| Preserve PM originals, private settings and backups | [Runtime data](docs/runtime-data/README.md) |
+| Understand report categories, activity charts and PM workflows | [Feature reference](docs/features.md) |
+| Develop or verify a release locally | [Development](docs/development/README.md) |
 
 ## Version contract
 
@@ -68,6 +66,4 @@ python3 -B tools/verify_source.py
 
 Expect JSON with `successful: true` and `handoffRevision: 2`. If verification reports a missing file or checksum mismatch, extract a fresh copy of the full archive.
 
-Transfer the complete project using Git or the complete ZIP. A browser file-upload page is not a reliable way to transfer a whole project in one operation. Preserve exact filenames, including `__init__.py`, `.gitignore` and `.env.example`. Keep a single `README.md` spelling in each directory.
-
-See [feature reference](docs/features.md) for a description of the report categories and the activity chart.
+Obtain the complete project from GitHub at the agreed commit or use its matching release ZIP. Preserve exact filenames, including `__init__.py`, `.gitignore`, `.gitattributes` and `.env.example`.

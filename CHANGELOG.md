@@ -1,5 +1,11 @@
 # Changelog
 
+## rc13 revision 2 - PostgreSQL and upgrade follow-up (2026-11-30)
+
+- Use PostgreSQL for current schema-11 and schema-12 SQL and integration tests. Keep historical SQLite fixtures for legacy snapshot compatibility.
+- Use the root README as the entry point for deployment and references. Preserve the release bytes when Git checks out files on Windows or Linux so manifest verification can use the same checksums.
+- Use API 8, core schema 12 and optional OEE 1. An existing verified core-12 installation uses the [deployment guide](deploy/README.md#update-the-working-installation) and skips core migration SQL.
+
 ## rc13 revision 2 - verification follow-up (2026-11-26)
 
 - Retry confirmed PostgreSQL serialization/deadlock aborts up to six times with bounded randomized backoff. Rollback and connection disposal remain mandatory; uncertain commit outcomes are never replayed.

@@ -156,9 +156,11 @@ Local success does not establish production acceptance. The authorized operator 
 
 ## Recorded local verification: 2026-11-26
 
-The verification follow-up was tested locally on Windows before the documentation
-review of 2026-11-29. These are recorded results for the source changes in this
-follow-up, not a claim of a new full run on every documentation edit:
+This table records the Windows verification of the earlier revision-2 snapshot
+at commit `633a8bc`. The PostgreSQL-only follow-up of 2026-11-30 passed 41
+selected integration and workflow checks, 12 compatibility checks and a local
+startup with PostgreSQL core schema 12. The local startup check covered three
+role logins and reading OEE lines.
 
 | Check | Recorded result |
 | --- | --- |

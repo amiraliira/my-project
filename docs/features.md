@@ -1,6 +1,6 @@
 # Feature reference
 
-[Documentation](README.md) · [Development boundaries](development/README.md)
+[Project start](../README.md) · [Development boundaries](development/README.md)
 
 This guide covers PAK 2.0.0-rc.13. See [Deployment](../deploy/README.md) for installation steps.
 
