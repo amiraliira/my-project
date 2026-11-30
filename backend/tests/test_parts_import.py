@@ -3,17 +3,15 @@ from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
-import shutil
-import sqlite3
 import threading
 import unittest
 from unittest.mock import patch
-from uuid import uuid4
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from pg_test_support import fresh_database
 from pak_maintenance.common import ApiError, User, now
-from pak_maintenance.database import Database, DatabaseConfig
+from pak_maintenance.database import Database
 from pak_maintenance.parts_import import PartsImportService
 from pak_maintenance.parts_xlsx import Cell, cell_text, price, read_workbook
 
@@ -51,21 +49,8 @@ def workbook(rows, *, sheets=None, extra=None, styles=None):
 
 class PartsImportTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(__file__).parent / '.parts-import-tests'
-        self.directory = self.root / uuid4().hex
-        self.directory.mkdir(parents=True)
-        path = self.directory / 'fixture.db'
-        schema_root = Path(__file__).parents[1] / 'schema'
-        schema = (schema_root / 'sqlite-v12.sql').read_text(encoding='utf-8')
-        schema += '\n' + '\n'.join(item.read_text(encoding='utf-8') for item in sorted(schema_root.glob('sqlite-*-guards.sql')))
-        schema += '\n' + (schema_root / 'sqlite-pm-routing-v11.sql').read_text(encoding='utf-8')
-        raw = sqlite3.connect(path)
-        try:
-            raw.executescript(schema)
-            raw.commit()
-        finally:
-            raw.close()
-        self.db = Database(DatabaseConfig('sqlite', str(path)))
+        config, self.owner_db = fresh_database(self, prefix='parts')
+        self.db = Database(config)
         self.seed_parts()
 
     def seed_parts(self):
@@ -78,15 +63,6 @@ class PartsImportTests(unittest.TestCase):
             c.execute("INSERT INTO parts(id,code,name,specification,unit,unit_cost,version) VALUES('leading','001','قطعه اول','مشخصه قبلی','عدد',12500,1)")
             c.execute("INSERT INTO parts(id,code,name,specification,unit,unit_cost,version) VALUES('short','1','قطعه دوم','','عدد',8000,1)")
         self.admin = self.users['admin']
-
-    def tearDown(self):
-        if self.directory.resolve().parent != self.root.resolve() or self.directory.is_symlink():
-            raise RuntimeError('Unexpected test directory')
-        shutil.rmtree(self.directory)
-        try:
-            self.root.rmdir()
-        except OSError:
-            pass
 
     def failure(self, status, operation):
         with self.assertRaises(ApiError) as caught:
@@ -196,11 +172,13 @@ class PartsImportTests(unittest.TestCase):
             self.assertEqual(c.scalar('SELECT COUNT(*) FROM stock_movements'), 1)
 
     def test_audit_failure_rolls_back_every_part(self):
+        from psycopg.errors import CheckViolation
+
         data = workbook([['کد', 'نام', 'قیمت'], ['001', '', 10], ['new', 'نو', 20]])
         preview = self.service.preview(self.admin, data)
-        with self.db.transaction() as c:
-            c.execute("CREATE TRIGGER fail_inventory_audit BEFORE INSERT ON audit WHEN NEW.action='import-xlsx' BEGIN SELECT RAISE(ABORT,'fixture failure'); END")
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.owner_db.transaction() as c:
+            c.execute("ALTER TABLE audit ADD CONSTRAINT fail_inventory_audit CHECK (action <> 'import-xlsx') NOT VALID")
+        with self.assertRaises(CheckViolation):
             self.service.apply(self.admin, data, preview['fingerprint'])
         with self.db.connect() as c:
             self.assertEqual(c.scalar("SELECT unit_cost FROM parts WHERE code='001'"), 12500)
@@ -221,17 +199,6 @@ class PartsImportTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(lambda _: run(), range(2)))
         self.assertEqual(sorted(results), [200, 409])
-
-    def test_numeric_formats_precision_and_price_bounds(self):
-        self.assertEqual(cell_text(Cell('12', 'n', False, '00000'), 'code'), '00012')
-        for value in ('1e99', '1.2', '-1', '1234567890123456'):
-            self.failure(400, lambda value=value: cell_text(Cell(value, 'n'), 'code'))
-        for value in ('-1', '1000000000000.01', '0.001', 'NaN', '1,2', '۱۲ تومان'):
-            self.failure(400, lambda value=value: price(Cell(value)))
-        self.assertEqual(price(Cell('1e3', 'n')), 1000)
-        self.assertEqual(price(Cell('12.3400', 'n')), Decimal('12.34'))
-        self.assertEqual(price(Cell('0')), 0)
-        self.assertIsNone(price(Cell('')))
 
     def test_numeric_code_cannot_guess_lost_leading_zeros_but_text_is_exact(self):
         with self.db.transaction() as c:
@@ -264,6 +231,20 @@ class PartsImportTests(unittest.TestCase):
         with self.db.connect() as c:
             self.assertEqual(c.scalar("SELECT COUNT(*) FROM parts WHERE code='123'"), 0)
 
+class PartsWorkbookTests(unittest.TestCase):
+    failure = PartsImportTests.failure
+
+    def test_numeric_formats_precision_and_price_bounds(self):
+        self.assertEqual(cell_text(Cell('12', 'n', False, '00000'), 'code'), '00012')
+        for value in ('1e99', '1.2', '-1', '1234567890123456'):
+            self.failure(400, lambda value=value: cell_text(Cell(value, 'n'), 'code'))
+        for value in ('-1', '1000000000000.01', '0.001', 'NaN', '1,2', '۱۲ تومان'):
+            self.failure(400, lambda value=value: price(Cell(value)))
+        self.assertEqual(price(Cell('1e3', 'n')), 1000)
+        self.assertEqual(price(Cell('12.3400', 'n')), Decimal('12.34'))
+        self.assertEqual(price(Cell('0')), 0)
+        self.assertIsNone(price(Cell('')))
+
     def test_negative_shared_string_and_style_indices_are_rejected(self):
         shared = f'<sst xmlns="{NS}"><si><t>001</t></si></sst>'
         for cell in ({'value': -1, 'kind': 's'}, {'value': '001', 'style': -1}, {'value': '001', 'style': 1}):
@@ -286,23 +267,9 @@ class PartsImportTests(unittest.TestCase):
 
 
 class PartsImportPostgresqlTests(unittest.TestCase):
-    """Critical import mutations on an explicitly authorized loopback runtime."""
+    """Failure in the summary audit rolls back a PostgreSQL import."""
+    setUp = PartsImportTests.setUp
     seed_parts = PartsImportTests.seed_parts
-    failure = PartsImportTests.failure
-    apply = PartsImportTests.apply
-    test_autodetect_headers_after_title_exact_codes_blank_price_zero_and_rial = PartsImportTests.test_autodetect_headers_after_title_exact_codes_blank_price_zero_and_rial
-    test_numeric_code_cannot_guess_lost_leading_zeros_but_text_is_exact = PartsImportTests.test_numeric_code_cannot_guess_lost_leading_zeros_but_text_is_exact
-    test_explicit_zero_format_preserves_code_and_late_ambiguity_invalidates_preview = PartsImportTests.test_explicit_zero_format_preserves_code_and_late_ambiguity_invalidates_preview
-    test_stale_preview_modified_file_and_replay_do_not_write = PartsImportTests.test_stale_preview_modified_file_and_replay_do_not_write
-    test_concurrent_same_preview_commits_once = PartsImportTests.test_concurrent_same_preview_commits_once
-    test_used_unit_cannot_change_and_stock_is_not_imported = PartsImportTests.test_used_unit_cannot_change_and_stock_is_not_imported
-    test_no_price_column_preserves_price_and_missing_unit = PartsImportTests.test_no_price_column_preserves_price_and_missing_unit
-
-    def setUp(self):
-        from pg_test_support import fresh_database
-        config, self.owner_db = fresh_database(self, prefix='parts')
-        self.db = Database(config)
-        self.seed_parts()
 
     def test_summary_audit_failure_rolls_back_all_native_mutations(self):
         from pak_maintenance import parts_import

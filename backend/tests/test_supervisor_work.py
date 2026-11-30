@@ -1,7 +1,5 @@
 """Supervisor-performed work on disposable fixtures with production evidence guards."""
 from decimal import Decimal
-from pathlib import Path
-import sqlite3
 import unittest
 
 from pak_maintenance.common import ApiError, User
@@ -9,16 +7,8 @@ from pak_maintenance.performance_service import PerformanceService
 from pak_maintenance.reporting_service import ReportingService
 import test_workflow as workflow
 
-ROOT = Path(__file__).resolve().parents[1]
-BASE = (ROOT / 'schema/sqlite-v12.sql').read_text(encoding='utf-8')
-GUARDS = '\n'.join(p.read_text(encoding='utf-8') for p in sorted((ROOT / 'schema').glob('sqlite-*-guards.sql')))
-GUARDS += '\n' + (ROOT / 'schema/sqlite-pm-routing-v11.sql').read_text(encoding='utf-8')
-
-
 class SupervisorWorkTests(unittest.TestCase):
-    schema = BASE + '\n' + GUARDS
-    setUp = workflow.WorkflowCase.setUp
-    tearDown = workflow.WorkflowCase.tearDown
+    setUp = workflow.set_up_postgresql_workflow
     body = workflow.WorkflowCase.body
     grade = workflow.WorkflowCase.grade
     head_body = staticmethod(workflow.WorkflowCase.head_body)
@@ -89,6 +79,9 @@ class SupervisorWorkTests(unittest.TestCase):
         self.assertEqual(row['status'], 'head')
         with self.assertRaises(ApiError):
             self.finalize(row, {'sm': 9, 'm1': '3.01', 'e1': 3})
+        with self.db.connect() as c:
+            self.assertEqual(c.scalar('SELECT COUNT(*) FROM participant_head_scores'), 0)
+            self.assertEqual(c.scalar("SELECT COUNT(*) FROM approvals WHERE stage='head'"), 0)
         row = self.finalize(row, {'sm': 9, 'm1': 3, 'e1': 3})
         self.assertEqual(row['score'], Decimal('18.00'))
         details = PerformanceService(self.db).report(self.users['head'], period='all')
@@ -107,6 +100,8 @@ class SupervisorWorkTests(unittest.TestCase):
         self.assertEqual(self.work.get(self.users['head'], row['id'])['score'], Decimal('9.00'))
 
     def test_promoted_participant_cannot_grade_own_work_as_head(self):
+        from psycopg.errors import CheckViolation
+
         row = self.submitted_by_supervisor()
         with self.db.transaction() as c:
             c.execute("UPDATE users SET role='head',session_epoch=1 WHERE id='sm'")
@@ -118,16 +113,12 @@ class SupervisorWorkTests(unittest.TestCase):
         with self.db.connect() as c:
             self.assertEqual(c.scalar('SELECT COUNT(*) FROM participant_head_scores'), 0)
             self.assertEqual(c.scalar("SELECT COUNT(*) FROM approvals WHERE stage='head'"), 0)
-        with self.assertRaises(Exception) as db_rejected:
+        with self.assertRaises(CheckViolation):
             with self.db.transaction() as c:
                 c.execute("INSERT INTO approvals VALUES('self-head',:id,:rev,'head','','approve',NULL,'','sm','2026-11-02')",
                           {'id': row['id'], 'rev': row['workflowRevision']})
                 c.execute("INSERT INTO participant_head_scores VALUES(:id,:rev,'sm','مکانیک','9','sm','self-head','2026-11-02')",
                           {'id': row['id'], 'rev': row['workflowRevision']})
-        if self.db.config.provider == 'sqlite':
-            self.assertIsInstance(db_rejected.exception, sqlite3.IntegrityError)
-        else:
-            self.assertEqual(getattr(db_rejected.exception, 'sqlstate', None), '23514')
         self.assertEqual(self.finalize(row, {'sm': 9})['score'], Decimal('9.00'))
 
     def test_historical_return_and_resubmit_preserve_old_policy_and_use_new_performer_role(self):
@@ -147,11 +138,13 @@ class SupervisorWorkTests(unittest.TestCase):
         self.assertEqual([p['policy'] for p in policies], ['head-only-v1', 'two-stage-v1'])
 
     def test_policy_history_and_self_grading_are_guarded_at_database_boundary(self):
+        from psycopg.errors import CheckViolation
+
         row = self.submitted_by_supervisor(('sm', 'm1'))
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(CheckViolation):
             with self.db.transaction() as c:
                 c.execute("UPDATE participant_grading_policies SET policy='two-stage-v1' WHERE person_id='sm'")
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(CheckViolation):
             with self.db.transaction() as c:
                 c.execute("INSERT INTO approvals VALUES('self',:id,:rev,'supervisor','مکانیک','approve',NULL,'','sm','2026-11-02')", {'id': row['id'], 'rev': row['workflowRevision']})
                 c.execute("INSERT INTO participant_scores VALUES(:id,:rev,'sm','مکانیک',3,'sm','self','2026-11-02')", {'id': row['id'], 'rev': row['workflowRevision']})
@@ -159,13 +152,18 @@ class SupervisorWorkTests(unittest.TestCase):
             self.assertEqual(c.scalar("SELECT COUNT(*) FROM approvals WHERE id='self'"), 0)
 
     def test_grade_policy_controls_storage_limits_not_current_account_role(self):
+        from psycopg.errors import CheckViolation
+
         row = self.submitted_by_supervisor(('m1',))
         row = self.grade(row, 'sm', [('m1', 2)])
         with self.db.transaction() as c:
             c.execute("UPDATE users SET role='supervisor' WHERE id='m1'")
         with self.assertRaises(ApiError):
             self.finalize(row, {'m1': 9})
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(CheckViolation):
+            with self.db.transaction() as c:
+                c.execute("UPDATE participant_grading_policies SET policy='head-only-v1' WHERE person_id='m1'")
+        with self.assertRaises(CheckViolation):
             with self.db.transaction() as c:
                 c.execute("INSERT INTO approvals VALUES('manual',:id,:rev,'head','','approve',NULL,'','head','2026-11-02')", {'id': row['id'], 'rev': row['workflowRevision']})
                 c.execute("INSERT INTO participant_head_scores VALUES(:id,:rev,'m1','مکانیک','9','head','manual','2026-11-02')", {'id': row['id'], 'rev': row['workflowRevision']})
@@ -176,73 +174,3 @@ class SupervisorWorkTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-
-class SupervisorWorkPostgresqlTests(unittest.TestCase):
-    """Opt-in real PostgreSQL; fresh_database refuses any company target."""
-    body = workflow.WorkflowCase.body
-    grade = workflow.WorkflowCase.grade
-    head_body = staticmethod(workflow.WorkflowCase.head_body)
-    submitted_by_supervisor = SupervisorWorkTests.submitted_by_supervisor
-    finalize = SupervisorWorkTests.finalize
-    test_promoted_participant_cannot_grade_own_work_as_head = SupervisorWorkTests.test_promoted_participant_cannot_grade_own_work_as_head
-
-    def setUp(self):
-        from pak_maintenance.database import Database
-        from pak_maintenance.work_service import WorkService
-        from pg_test_support import fresh_database
-        config, self.owner_db = fresh_database(self, prefix='supwork')
-        self.db = Database(config)
-        self.users = {u.id: u for u in [User('m1','1','تکنسین مکانیک','technician','مکانیک'),
-            User('e1','2','تکنسین برق','technician','برق'), User('sm','3','سرپرست مکانیک','supervisor','مکانیک'),
-            User('se','4','سرپرست برق','supervisor','برق'), User('head','5','رئیس','head')]}
-        with self.db.transaction() as c:
-            for u in self.users.values():
-                c.execute("INSERT INTO users(id,code,name,role,specialty,active,password_hash,session_epoch) VALUES(:id,:code,:name,:role,:spec,1,'',0)", {'id':u.id,'code':u.code,'name':u.name,'role':u.role,'spec':u.specialty})
-            c.execute("INSERT INTO assets(id,code,name,hall,line,body) VALUES('asset','A01','پمپ','سالن','خط','{}')")
-            c.execute("INSERT INTO parts(id,code,name,unit,specification) VALUES('part','P001','بلبرینگ','عدد','')")
-        self.work = WorkService(self.db)
-
-    def test_direct_head_real_guards_and_report_totals(self):
-        row = self.submitted_by_supervisor()
-        self.assertEqual(row['status'], 'head')
-        self.assertEqual(self.work.inbox_page(self.users['head'])['total'], 1)
-        row = self.finalize(row, {'sm': '8.75'})
-        self.assertEqual(row['score'], Decimal('8.75'))
-        with self.db.connect() as c:
-            fact = c.one('SELECT * FROM completed_scores')
-            self.assertEqual(fact['source'], 'head-only')
-            self.assertIsNone(fact['supervisor_coefficient'])
-            self.assertEqual(fact['score_cents'], 875)
-            self.assertEqual(c.scalar('SELECT COUNT(*) FROM participant_scores'), 0)
-        self.assertEqual(PerformanceService(self.db).report(self.users['head'], period='all')['totals']['unscoredCount'], 0)
-        self.assertEqual(ReportingService(self.db, self.work).dashboard(self.users['head'])['score'], Decimal('8.75'))
-
-    def test_mixed_native_policy_limits_and_atomic_failure(self):
-        row = self.submitted_by_supervisor(('sm', 'm1', 'e1'))
-        row = self.grade(row, 'sm', [('m1', 2)])
-        row = self.grade(row, 'se', [('e1', 1)])
-        with self.assertRaises(ApiError):
-            self.finalize(row, {'sm': 9, 'm1': '3.01', 'e1': 3})
-        with self.db.connect() as c:
-            self.assertEqual(c.scalar('SELECT COUNT(*) FROM participant_head_scores'), 0)
-            self.assertEqual(c.scalar("SELECT COUNT(*) FROM approvals WHERE stage='head'"), 0)
-        row = self.finalize(row, {'sm': 9, 'm1': 3, 'e1': 3})
-        self.assertEqual(row['score'], Decimal('18.00'))
-        self.assertEqual(PerformanceService(self.db).report(self.users['head'], period='all')['totals']['score'], Decimal('18.00'))
-
-    def test_native_policy_immutability_and_grade_rejection(self):
-        row = self.submitted_by_supervisor(('m1',))
-        row = self.grade(row, 'sm', [('m1', 2)])
-        with self.db.transaction() as c:
-            c.execute("UPDATE users SET role='supervisor' WHERE id='m1'")
-        for operation in ('policy', 'grade'):
-            with self.subTest(operation=operation):
-                with self.assertRaises(Exception) as failed:
-                    with self.db.transaction() as c:
-                        if operation == 'policy':
-                            c.execute("UPDATE participant_grading_policies SET policy='head-only-v1' WHERE person_id='m1'")
-                        else:
-                            c.execute("INSERT INTO approvals VALUES('manual',:id,:rev,'head','','approve',NULL,'','head','2026-11-02')", {'id':row['id'],'rev':row['workflowRevision']})
-                            c.execute("INSERT INTO participant_head_scores VALUES(:id,:rev,'m1','مکانیک','9','head','manual','2026-11-02')", {'id':row['id'],'rev':row['workflowRevision']})
-                self.assertEqual(getattr(failed.exception, 'sqlstate', None), '23514')
-        self.assertEqual(self.finalize(row, {'m1': 3})['score'], Decimal('6.00'))

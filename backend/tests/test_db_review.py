@@ -1,25 +1,21 @@
-"""Independent evidence/guard review: real synthetic SQLite, no company data.
+"""Independent evidence and guard review over disposable PostgreSQL fixtures.
 
-PostgreSQL tests here inject the driver boundary only. They do not execute SQL
-on a PostgreSQL server or establish native TLS/SCRAM connections.
+Scripted-driver cases exercise client boundaries without opening connections.
 """
 from pathlib import Path
 from types import SimpleNamespace
 from decimal import Decimal
 from unittest.mock import patch
 from contextlib import contextmanager
-import hashlib
 import os
 import re
-import shutil
-import sqlite3
 import unittest
-from uuid import uuid4
 
 from pak_maintenance.common import User
-from pak_maintenance.database import Database, DatabaseConfig, DatabaseDependencyError, DatabaseConfigurationError, SchemaMismatchError
+from pak_maintenance.database import Database, DatabaseDependencyError, DatabaseConfigurationError, SchemaMismatchError
 from pak_maintenance.database import _REQUIRED_COLUMNS, _POSTGRESQL_GUARDS
 from pak_maintenance.work_service import WorkService
+from pg_test_support import assert_database_constraints, fresh_database
 from test_database import ScriptedDriver, postgres_config
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -27,16 +23,12 @@ PROJECT = Path(__file__).resolve().parents[1]
 
 class EvidenceGuardsTests(unittest.TestCase):
     def setUp(self):
-        self.root = PROJECT / "tests" / ".db-review-fixtures"
-        self.path = self.root / uuid4().hex / "synthetic.db"
-        self.path.parent.mkdir(parents=True, mode=0o755)
-        self.schema = (PROJECT / "schema" / "sqlite-v12.sql").read_text(encoding="utf-8")
-        self.guards = "\n".join(p.read_text(encoding="utf-8") for p in sorted((PROJECT / "schema").glob("sqlite-*-guards.sql")))
-        self.guards += "\n" + (PROJECT / "schema" / "sqlite-pm-routing-v11.sql").read_text(encoding="utf-8")
-        raw = sqlite3.connect(self.path)
-        raw.executescript(self.schema + "\n" + self.guards)
-        raw.close()
-        self.db = Database(DatabaseConfig("sqlite", str(self.path), development=True))
+        config, self.owner = fresh_database(self, prefix="evidence")
+        self.db = Database(config)
+        from psycopg import DataError, IntegrityError
+
+        self.integrity_error = IntegrityError
+        self.data_error = DataError
         self.users = {u.id: u for u in (
             User("tech", role="technician", specialty="مکانیک"),
             User("tech2", role="technician", specialty="مکانیک"),
@@ -49,13 +41,6 @@ class EvidenceGuardsTests(unittest.TestCase):
             c.execute("INSERT INTO assets(id,code,name,hall,line,body) VALUES('asset','A','پمپ','فرایند','یک','{}')")
             c.execute("INSERT INTO parts(id,code,name,specification,unit) VALUES('part','P','قطعه','','عدد')")
         self.work = WorkService(self.db)
-
-    def tearDown(self):
-        if self.path.parent.resolve().parent != self.root.resolve() or self.path.parent.is_symlink():
-            raise RuntimeError("Unsafe synthetic fixture cleanup")
-        shutil.rmtree(self.path.parent)
-        if self.root.exists() and not any(self.root.iterdir()):
-            self.root.rmdir()
 
     def report(self):
         return self.work.save(self.users["tech"], {
@@ -73,13 +58,16 @@ class EvidenceGuardsTests(unittest.TestCase):
 
     def test_required_guards_gate_and_explicit_legacy_read_gate(self):
         self.db.verify_schema()
-        with self.db.transaction() as c:
-            c.execute("DROP TRIGGER guard_consumption_history_delete")
-        before=hashlib.sha256(self.path.read_bytes()).hexdigest()
+        with self.owner.transaction() as c:
+            c.execute("DROP TRIGGER guard_consumption_history ON part_consumptions")
+        trigger_query = "SELECT tgname, tgenabled FROM pg_trigger WHERE tgrelid='public.part_consumptions'::regclass AND NOT tgisinternal ORDER BY tgname"
+        with self.db.transaction(write=False) as c:
+            before = c.query(trigger_query)
         with self.assertRaises(SchemaMismatchError):
             self.db.verify_schema()
         self.db.verify_schema(require_guards=False)
-        self.assertEqual(hashlib.sha256(self.path.read_bytes()).hexdigest(),before)
+        with self.db.transaction(write=False) as c:
+            self.assertEqual(c.query(trigger_query), before)
         with self.assertRaises(TypeError):
             self.db.verify_schema(require_guards="false")
 
@@ -91,15 +79,15 @@ class EvidenceGuardsTests(unittest.TestCase):
             self.assertEqual(c.scalar("SELECT quantity_units FROM part_consumption_totals"),1)
             scores=c.query("SELECT person_id,score_cents FROM completed_scores ORDER BY person_id")
             self.assertEqual(scores,[{"person_id":"tech","score_cents":0},{"person_id":"tech2","score_cents":156}])
-            self.assertEqual(c.scalar("PRAGMA foreign_key_check"),None)
+        assert_database_constraints(self, self.db)
 
     def test_published_workflow_evidence_cannot_be_changed_or_deleted(self):
         self.completed()
         for table in ("approvals","participant_scores","participant_head_scores","completed_scores","part_consumptions","request_claims","audit"):
-            with self.subTest(table=table),self.assertRaises(sqlite3.IntegrityError):
+            with self.subTest(table=table),self.assertRaises(self.integrity_error):
                 self.db.run_transaction(lambda c:c.execute("DELETE FROM "+table))
             column="revision" if table in {"approvals","participant_scores","participant_head_scores","completed_scores","part_consumptions"} else "payload_hash" if table=="request_claims" else "details"
-            with self.subTest(table=table,operation="update"),self.assertRaises(sqlite3.IntegrityError):
+            with self.subTest(table=table,operation="update"),self.assertRaises(self.integrity_error):
                 self.db.run_transaction(lambda c:c.execute("UPDATE "+table+" SET "+column+"="+column))
 
     def test_forged_consumption_and_score_approval_linkages_are_rejected(self):
@@ -111,23 +99,23 @@ class EvidenceGuardsTests(unittest.TestCase):
         columns=tuple(old)
         sql="INSERT INTO part_consumptions("+",".join(columns)+") VALUES("+",".join(":"+k for k in columns)+")"
         for changes in ({"id":"bad","approval_id":score["approval_id"]},{"id":"bad","actor_id":"other"},{"id":"bad","revision":2},{"id":"bad","quantity_units":2}):
-            with self.subTest(changes=changes),self.assertRaises(sqlite3.IntegrityError):
+            with self.subTest(changes=changes),self.assertRaises(self.integrity_error):
                 self.db.run_transaction(lambda c:c.execute(sql,dict(old,**changes)))
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(self.integrity_error):
             self.db.run_transaction(lambda c:c.execute("INSERT INTO participant_scores(order_id,revision,person_id,specialty,coefficient,actor_id,approval_id,created_at) VALUES(:order_id,1,'tech2','مکانیک',2,'other',:approval_id,:created_at)",score))
         with self.db.connect() as c:
             head_score = c.one("SELECT * FROM participant_head_scores WHERE person_id='tech'")
         columns = tuple(head_score)
         sql = "INSERT INTO participant_head_scores(" + ",".join(columns) + ") VALUES(" + ",".join(":" + key for key in columns) + ")"
         for changes in ({"actor_id":"other"}, {"approval_id":score["approval_id"]}, {"specialty":"برق"}, {"person_id":"head"}, {"coefficient":"not-a-number"}):
-            with self.subTest(head_changes=changes), self.assertRaises(sqlite3.IntegrityError):
+            with self.subTest(head_changes=changes), self.assertRaises((self.integrity_error, self.data_error)):
                 self.db.run_transaction(lambda c:c.execute(sql,dict(head_score,**changes)))
 
     def test_final_evidence_needs_a_completed_order_and_current_participant(self):
         row=self.report()
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(self.integrity_error):
             self.db.run_transaction(lambda c:c.execute("INSERT INTO completed_scores(order_id,revision,person_id) VALUES(:id,1,'tech')",{"id":row["id"]}))
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(self.integrity_error):
             self.db.run_transaction(lambda c:c.execute("INSERT INTO approvals VALUES('bad',:id,1,'head','','approve',4,'','head','2026-10-10')",{"id":row["id"]}))
 
     def test_completed_score_coefficients_must_have_matching_approval_proof(self):
@@ -137,7 +125,7 @@ class EvidenceGuardsTests(unittest.TestCase):
         columns=tuple(fact)
         sql="INSERT INTO completed_scores("+",".join(columns)+") VALUES("+",".join(":"+k for k in columns)+")"
         for changes in ({"head_coefficient":Decimal("1.5")},{"head_coefficient_exact":"1.5"},{"head_coefficient_exact":None},{"supervisor_coefficient":3},{"source":"legacy-specialty"}):
-            with self.subTest(changes=changes),self.assertRaisesRegex(sqlite3.IntegrityError,"invalid completed score evidence"):
+            with self.subTest(changes=changes),self.assertRaisesRegex(self.integrity_error,"invalid completed score evidence"):
                 self.db.run_transaction(lambda c:c.execute(sql,dict(fact,**changes)))
 
     def test_missing_historical_grades_remain_null(self):
@@ -149,11 +137,11 @@ class EvidenceGuardsTests(unittest.TestCase):
 
     def test_positive_micro_units_and_monotonic_totals(self):
         row=self.completed()
-        for number in (0,-1,1.5,Decimal("9223372036854775808")):
-            with self.subTest(number=str(number)),self.assertRaises((sqlite3.IntegrityError,OverflowError)):
-                self.db.run_transaction(lambda c:c.execute("UPDATE order_parts SET quantity_units=:units WHERE order_id=:id",{"units":number,"id":row["id"]}))
+        for number in ("0", "-1", "1.5", "9223372036854775808"):
+            with self.subTest(number=number),self.assertRaises((self.integrity_error, self.data_error)):
+                self.db.run_transaction(lambda c:c.execute("UPDATE order_parts SET quantity_units=CAST(:units AS BIGINT) WHERE order_id=:id",{"units":number,"id":row["id"]}))
         for sql in ("UPDATE part_consumption_totals SET quantity_units=0", "UPDATE part_consumption_totals SET report_count=0", "DELETE FROM part_consumption_totals"):
-            with self.subTest(sql=sql),self.assertRaises(sqlite3.IntegrityError):
+            with self.subTest(sql=sql),self.assertRaises(self.integrity_error):
                 self.db.run_transaction(lambda c:c.execute(sql))
 
     def test_historical_scores_survive_changed_current_participants(self):

@@ -1,15 +1,12 @@
 """Explicit PM owner/team routing without rewriting technical or issued identity."""
 from copy import deepcopy
 from decimal import Decimal
-from pathlib import Path
-import sqlite3
-import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from pak_maintenance.common import ApiError, User, dumps, loads
-from pak_maintenance.database import Database, DatabaseConfig, SchemaMismatchError
+from pak_maintenance.database import Database, SchemaMismatchError
 from pak_maintenance.pm_archive import PmArchiveService
 from pak_maintenance.pm_service import PmService
 from pak_maintenance import pm_form_info as info
@@ -196,21 +193,6 @@ class EnergyWorkflowScenarios:
             with self.db.transaction() as c:
                 c.execute('UPDATE pm_submission_archive SET title=title WHERE id=:id',dict(id=first['id']))
         self.assertEqual(self.archive_rows()[0],first)
-
-
-class EnergyRoutingOfflineTests(EnergyWorkflowScenarios,unittest.TestCase):
-    def setUp(self):
-        directory = ROOT/'.build'
-        directory.mkdir(exist_ok=True)
-        temporary = tempfile.TemporaryDirectory(prefix='energy-offline-',dir=directory)
-        self.addCleanup(temporary.cleanup)
-        path = Path(temporary.name)/'test.db'
-        with sqlite3.connect(path) as raw:
-            for script in (ROOT/'schema/sqlite-v12.sql',*sorted((ROOT/'schema').glob('sqlite-*-guards.sql')),ROOT/'schema/sqlite-pm-routing-v11.sql'):
-                raw.executescript(script.read_text(encoding='utf-8-sig'))
-        raw.close()
-        self.db = Database(DatabaseConfig(provider='sqlite',database=str(path),development=True))
-        seed_team_entities(self)
 
 
 class EnergyRoutingPostgresqlTests(EnergyWorkflowScenarios,unittest.TestCase):

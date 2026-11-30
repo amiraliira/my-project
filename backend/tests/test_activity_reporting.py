@@ -1,45 +1,38 @@
 """Completed work categories, bounded SQL totals and role-safe drilldowns."""
 from contextlib import ExitStack
 from hashlib import sha256
-from pathlib import Path
-import sqlite3
-import tempfile
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
 from pak_maintenance.activity_reporting import ActivityReport, TYPE_ORDER
 from pak_maintenance.common import ApiError, User, dumps, now
-from pak_maintenance.database import Connection, Database, DatabaseConfig
+from pak_maintenance.database import Connection
 from pak_maintenance.reporting_service import ReportingService
-from pak_maintenance.work_service import WorkService
+from pg_test_support import qa_settings
+import test_api_integration as integration
 
-ROOT = Path(__file__).absolute().parents[1]
+class ActivityReportingPostgresqlTests(unittest.TestCase):
+    password = 'Synthetic-Activity-Only-123!'
 
+    @classmethod
+    def setUpClass(cls):
+        qa_settings()
+        integration.ApiIntegrationTests.setUpClass.__func__(cls)
 
-class ActivityReportingTests(unittest.TestCase):
     def setUp(self):
-        root = ROOT/'.build'
-        root.mkdir(exist_ok=True)
-        temporary = tempfile.TemporaryDirectory(prefix='activity-report-',dir=root)
-        self.addCleanup(temporary.cleanup)
-        self.path = Path(temporary.name)/'synthetic.db'
-        with sqlite3.connect(self.path) as raw:
-            for script in (ROOT/'schema/sqlite-v12.sql',*sorted((ROOT/'schema').glob('sqlite-*-guards.sql')),ROOT/'schema/sqlite-pm-routing-v11.sql'):
-                raw.executescript(script.read_text(encoding='utf-8-sig'))
-        raw.close()
-        self.db = Database(DatabaseConfig(provider='sqlite',database=str(self.path),development=True))
-        self.users = {user.id:user for user in (
-            User('head',role='head'),User('planner',role='planner'),User('manager',role='manager'),
-            User('admin',role='admin'),User('sm',role='supervisor',specialty='مکانیک'),
-            User('se',role='supervisor',specialty='برق'),User('m1',role='technician',specialty='مکانیک'),
-            User('m2',role='technician',specialty='مکانیک'),User('e1',role='technician',specialty='برق'))}
-        with self.db.transaction() as c:
-            for user in self.users.values():
-                c.execute("INSERT INTO users(id,code,name,role,specialty,active,password_hash,session_epoch) VALUES(:id,:id,:id,:role,:spec,1,'',0)",
-                          dict(id=user.id,role=user.role,spec=user.specialty))
-        self.work = WorkService(self.db)
-        self.report = ActivityReport(self.db,self.work)
+        integration.ApiIntegrationTests.setUp(self)
+        self.db, self.work = self.services.db, self.services.work
+        self.report = ActivityReport(self.db, self.work)
+        with self.db.transaction() as connection:
+            connection.execute(
+                "INSERT INTO users(id,code,name,role,specialty,active,password_hash,session_epoch) "
+                "VALUES('manager','manager','مدیر آزمون','manager','',1,'',0)"
+            )
+            self.users = {row['id']: User.from_row(row) for row in connection.query('SELECT * FROM users')}
+
+    def tearDown(self):
+        integration.ApiIntegrationTests.tearDown(self)
 
     def seed(self, *, hall='سالن یک',line='خط یک',kind='EM',work_minutes=60,
              work_date='2026-10-10',status='completed',people=('m1','m2'),
@@ -74,7 +67,6 @@ VALUES(:id,:id,1,1,:kind,'draft',:asset,:creator,:creator,:day,NULL,:body,'فع�
         return self.report.orders(self.users[viewer],**args)
 
     def fingerprint(self):
-        if self.db.is_sqlite:return sha256(self.path.read_bytes()).hexdigest()
         with self.db.transaction(write=False) as c:
             data={table:sorted(c.query('SELECT * FROM '+table),key=dumps) for table in
                 ('orders','participants','order_parts','audit','completed_scores','schema_version')}
@@ -216,24 +208,6 @@ VALUES(:id,:id,1,1,:kind,'draft',:asset,:creator,:creator,:day,NULL,:body,'فع�
                 self.orders(page_size=size)
             return len(calls)
         self.assertEqual(count(1),count(6))
-
-
-class ActivityReportingPostgresqlTests(ActivityReportingTests):
-    password='Synthetic-Activity-Only-123!'
-
-    def setUp(self):
-        import test_api_integration as integration
-        integration.ApiIntegrationTests.setUpClass.__func__(type(self))
-        integration.ApiIntegrationTests.setUp(self)
-        self.db,self.work=self.services.db,self.services.work
-        self.report=ActivityReport(self.db,self.work)
-        with self.db.transaction() as c:
-            c.execute("INSERT INTO users(id,code,name,role,specialty,active,password_hash,session_epoch) VALUES('manager','manager','مدیر آزمون','manager','',1,'',0)")
-            self.users={row['id']:User.from_row(row) for row in c.query('SELECT * FROM users')}
-
-    def tearDown(self):
-        import test_api_integration as integration
-        integration.ApiIntegrationTests.tearDown(self)
 
 
 if __name__=='__main__':unittest.main()

@@ -5,12 +5,12 @@ import unittest
 
 from pak_maintenance.common import ApiError
 from pak_maintenance.performance_service import PerformanceService
-from test_activity_reporting import ActivityReportingPostgresqlTests, ActivityReportingTests
-from test_api_integration import ApiIntegrationTests
+import test_activity_reporting as activity_reporting
+import test_api_integration as integration
 
 
 class PersonnelActivityCases:
-    seed = ActivityReportingTests.seed
+    seed = activity_reporting.ActivityReportingPostgresqlTests.seed
 
     def hall_report(self, actor, **kwargs):
         return PerformanceService(self.db).hall_report(self.users[actor], **kwargs)
@@ -86,16 +86,14 @@ class PersonnelActivityCases:
                                      "line", "minutes", "participants", "parts"})
 
 
-class PersonnelActivityTests(PersonnelActivityCases, unittest.TestCase):
-    setUp = ActivityReportingTests.setUp
-
-
 class PersonnelActivityPostgresqlTests(PersonnelActivityCases, unittest.TestCase):
-    password = ActivityReportingPostgresqlTests.password
-    setUp = ActivityReportingPostgresqlTests.setUp
-    tearDown = ActivityReportingPostgresqlTests.tearDown
-    request = ApiIntegrationTests.request
-    login = ApiIntegrationTests.login
+    password = activity_reporting.ActivityReportingPostgresqlTests.password
+    setUp = activity_reporting.ActivityReportingPostgresqlTests.setUp
+    tearDown = activity_reporting.ActivityReportingPostgresqlTests.tearDown
+    request = integration.ApiIntegrationTests.request
+    login = integration.ApiIntegrationTests.login
+
+    setUpClass = classmethod(activity_reporting.ActivityReportingPostgresqlTests.setUpClass.__func__)
 
     def test_routes_forward_the_same_period_and_hold_personnel_boundary(self):
         self.seed(hall="سالن آزمون", people=("m1", "m2"))

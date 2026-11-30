@@ -9,7 +9,7 @@ from pak_maintenance.reporting_service import ReportingService
 import test_pm_service as fixtures
 
 
-class EmDowntimeTests(unittest.TestCase):
+class EmDowntimePostgresqlTests(unittest.TestCase):
     tearDown = fixtures.PmTests.tearDown
 
     def setUp(self):
@@ -19,8 +19,6 @@ class EmDowntimeTests(unittest.TestCase):
         self.users['planner'] = User('planner', role='planner')
 
     def fingerprint(self):
-        if self.db.is_sqlite:
-            return sha256(self.path.read_bytes()).hexdigest()
         with self.db.transaction(write=False) as c:
             data={table:sorted(c.query('SELECT * FROM '+table),key=dumps) for table in
                   ('orders','participants','order_parts','audit','completed_scores','schema_version')}
@@ -186,24 +184,6 @@ VALUES(:id,:id,1,1,:kind,'draft',:asset,:creator,:creator,:day,NULL,:body,'رف�
                 self.assertEqual(order['participantHeadScores'],[])
                 self.assertIsNone(order.get('score'))
             else:self.assertEqual(order['participantHeadScores'][0]['coefficient'],3)
-
-
-class EmDowntimePostgresqlTests(EmDowntimeTests):
-    """Exactly the same acceptance against guarded native PostgreSQL storage."""
-    password = "Synthetic-EM-Only-123!"
-    def setUp(self):
-        import test_api_integration as integration
-        integration.ApiIntegrationTests.setUpClass.__func__(type(self))
-        integration.ApiIntegrationTests.setUp(self)
-        self.db=self.services.db;self.work=self.services.work
-        self.report=EmDowntimeReport(self.db,self.work)
-        with self.db.transaction() as c:
-            c.execute("INSERT INTO users(id,code,name,role,specialty,active,password_hash,session_epoch) VALUES('manager','manager','مدیر آزمون','manager','',1,'',0)")
-            self.users={row['id']:User.from_row(row) for row in c.query('SELECT * FROM users')}
-
-    def tearDown(self):
-        import test_api_integration as integration
-        integration.ApiIntegrationTests.tearDown(self)
 
 
 if __name__=='__main__':unittest.main()

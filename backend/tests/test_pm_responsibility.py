@@ -1,8 +1,7 @@
-"""Issued PM routing correction in disposable, offline schema-9 databases."""
+"""Issued PM routing correction in disposable PostgreSQL databases."""
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
-import sqlite3
 import unittest
 from unittest.mock import patch
 
@@ -149,13 +148,15 @@ class PmResponsibilityTests(unittest.TestCase):
                 self.assertEqual(len(frozen["transferIds"]), 1)
 
     def test_nonempty_results_without_participant_are_rejected_and_sql_guards_are_immutable(self):
+        from psycopg.errors import CheckViolation
+
         with self.db.transaction() as c:
             body = loads(c.scalar("SELECT body FROM orders WHERE id=:id", dict(id=self.id)))
             body["pmResults"] = {"synthetic": "ثبت نتیجه"}
             from pak_maintenance.common import dumps
             c.execute("UPDATE orders SET body=:body WHERE id=:id", dict(id=self.id, body=dumps(body)))
         self.assert_error(409, lambda: self.transfer())
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(CheckViolation):
             with self.db.transaction() as c:
                 c.execute("INSERT INTO pm_responsibility_transfers VALUES('x',:id,1,'sm','sm2','head','علت آزمایشی','2026-11-02')", dict(id=self.id))
         with self.db.transaction() as c:
@@ -163,21 +164,23 @@ class PmResponsibilityTests(unittest.TestCase):
             c.execute("UPDATE orders SET body=:body WHERE id=:id", dict(id=self.id, body=dumps(body)))
         self.transfer()
         for sql in ("UPDATE pm_responsibility_transfers SET reason='tamper'", "DELETE FROM pm_responsibility_transfers", "UPDATE pm_weekly_occurrences SET supervisor_id='sm2'"):
-            with self.subTest(sql=sql), self.assertRaises(sqlite3.IntegrityError):
+            with self.subTest(sql=sql), self.assertRaises(CheckViolation):
                 with self.db.transaction() as c:
                     c.execute(sql)
 
     def test_database_rejects_unauthorized_actor_target_owner_and_version(self):
+        from psycopg.errors import CheckViolation
+
         sql = ("INSERT INTO pm_responsibility_transfers(id,order_id,order_version,from_supervisor_id,"
                "to_supervisor_id,actor_id,reason,created_at) VALUES('forged',:id,:version,:previous,:target,:actor,'علت آزمایشی','2026-11-02')")
         for changes in (dict(actor='admin'), dict(actor='sm'), dict(target='missing'), dict(target='m1'),
                         dict(previous='sm2'), dict(version=2)):
-            with self.subTest(changes=changes), self.assertRaises(sqlite3.IntegrityError):
+            with self.subTest(changes=changes), self.assertRaises(CheckViolation):
                 with self.db.transaction() as c:
                     c.execute(sql, {'id': self.id, 'version': 1, 'previous': 'sm', 'target': 'sm2', 'actor': 'head', **changes})
         with self.db.transaction() as c:
             c.execute("UPDATE users SET active=0 WHERE id='sm2'")
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(CheckViolation):
             with self.db.transaction() as c:
                 c.execute(sql, dict(id=self.id, version=1, previous='sm', target='sm2', actor='head'))
         with self.db.connect() as c:

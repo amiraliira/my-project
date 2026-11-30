@@ -3,13 +3,12 @@ from copy import deepcopy
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-import shutil
-import sqlite3
 import unittest
 from uuid import uuid4
 
+from pg_test_support import fresh_database
 from pak_maintenance.common import ApiError, User
-from pak_maintenance.database import Database, DatabaseConfig
+from pak_maintenance.database import Database
 from pak_maintenance.pm_activity_structure import apply_activity_structure, describe_activity_structure, _grid
 from pak_maintenance.pm_service import PmService, dump, parse
 from pak_maintenance.work_service import WorkService
@@ -96,14 +95,8 @@ class PmActivityGeometryTests(unittest.TestCase):
 
 class PmActivityPublicationTests(unittest.TestCase):
     def setUp(self):
-        self.directory = ROOT / "tests" / ".pm-structure-fixtures" / uuid4().hex
-        self.directory.mkdir(parents=True)
-        self.path = self.directory / "synthetic.db"
-        raw = sqlite3.connect(self.path)
-        for script in (ROOT / "schema" / "sqlite-v12.sql", *sorted((ROOT / "schema").glob("sqlite-*-guards.sql")), ROOT / "schema" / "sqlite-pm-routing-v11.sql"):
-            raw.executescript(script.read_text(encoding="utf-8-sig"))
-        raw.close()
-        self.db = Database(DatabaseConfig(provider="sqlite", database=str(self.path), development=True))
+        config, self.owner_db = fresh_database(self, prefix="pmstructure")
+        self.db = Database(config)
         self.head = User("head", role="head")
         self.supervisor = User("supervisor", role="supervisor", specialty="مکانیک")
         with self.db.transaction() as c:
@@ -113,11 +106,6 @@ class PmActivityPublicationTests(unittest.TestCase):
         self.work = WorkService(self.db); self.pm = PmService(self.db, self.work); self.work.pm_service = self.pm
         self.template = self.pm.create_template(self.head, dict(requestKey=uuid4().hex, title="بازدید", hall="فرآیند", specialty="مکانیک", period="ماهانه", activities=["نشتی", "لرزش"]))
         self.activities = describe_activity_structure(self.template)
-
-    def tearDown(self):
-        shutil.rmtree(self.directory)
-        if not any(self.directory.parent.iterdir()):
-            self.directory.parent.rmdir()
 
     def payload(self):
         return dict(version=1, reason="افزودن بازدید صدا و حذف لرزش", activities=[dict(id=self.activities[0]["id"], text="نشتی"), dict(text="صدا", cloneFromId=self.activities[0]["id"])])
@@ -169,10 +157,12 @@ class PmActivityPublicationTests(unittest.TestCase):
         self.assertEqual([a["text"] for a in describe_activity_structure(self.pm.template(self.head, self.template["id"]))], ["نشتی", "صدا"])
 
     def test_revision_failure_rolls_back_template_and_audit(self):
-        with self.db.transaction() as c:
+        from psycopg.errors import CheckViolation
+
+        with self.owner_db.transaction() as c:
             previous_audits = c.scalar("SELECT COUNT(*) FROM audit")
-            c.execute("CREATE TRIGGER fail_revision BEFORE INSERT ON pm_template_revisions BEGIN SELECT RAISE(ABORT,'fixture'); END")
-        with self.assertRaises(sqlite3.IntegrityError):
+            c.execute("ALTER TABLE pm_template_revisions ADD CONSTRAINT fail_revision CHECK (revision < 2) NOT VALID")
+        with self.assertRaises(CheckViolation):
             self.pm.edit_template(self.head, self.template["id"], self.payload())
         with self.db.connect() as c:
             self.assertEqual(c.scalar("SELECT version FROM pm_templates"), 1)

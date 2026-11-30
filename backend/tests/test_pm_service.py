@@ -1,4 +1,4 @@
-"""PM contract acceptance over disposable SQL databases and original read-only files."""
+"""PM contract acceptance over disposable PostgreSQL databases and read-only files."""
 from pathlib import Path
 from datetime import datetime,timezone,timedelta
 from copy import deepcopy
@@ -6,13 +6,13 @@ from decimal import Decimal
 import hashlib
 import json
 import shutil
-import sqlite3
 import threading
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
 from pak_maintenance.common import ApiError,User
-from pak_maintenance.database import Database,DatabaseConfig
+from pg_test_support import fresh_database
+from pak_maintenance.database import Database
 from pak_maintenance.work_service import WorkService
 from pak_maintenance.pm_service import PmService,dump,parse
 from pak_maintenance.pm_registry import PmRegistry
@@ -25,13 +25,9 @@ INSTANT=datetime(2026,10,10,8,0,tzinfo=timezone.utc)
 
 class PmTests(unittest.TestCase):
     def setUp(self):
+        config, self.owner_db = fresh_database(self, prefix="pmservice")
+        self.db = Database(config)
         self.directory=ROOT/"tests"/".pm-fixtures"/uuid4().hex;self.directory.mkdir(parents=True)
-        self.path=self.directory/"synthetic.db"
-        raw=sqlite3.connect(self.path)
-        for script in (ROOT/"schema"/"sqlite-v12.sql",*sorted((ROOT/"schema").glob("sqlite-*-guards.sql")),ROOT/"schema"/"sqlite-pm-routing-v11.sql"):
-            raw.executescript(script.read_text(encoding="utf-8-sig"))
-        raw.close()
-        self.db=Database(DatabaseConfig(provider="sqlite",database=str(self.path),development=True))
         self.users={u.id:u for u in (User("head",role="head"),User("admin",role="admin"),User("sm",role="supervisor",specialty="مکانیک"),User("sm2",role="supervisor",specialty="مکانیک"),User("se",role="supervisor",specialty="برق"),User("m1",role="technician",specialty="مکانیک"),User("m2",role="technician",specialty="مکانیک"),User("e1",role="technician",specialty="برق"))}
         with self.db.transaction() as c:
             for u in self.users.values():c.execute("INSERT INTO users(id,code,name,role,specialty,active,password_hash,session_epoch) VALUES(:id,:id,:id,:role,:spec,1,'',0)",dict(id=u.id,role=u.role,spec=u.specialty))
@@ -247,12 +243,13 @@ class PmTests(unittest.TestCase):
             with self.assertRaises(ApiError):self.registry.get(user)
 
     def test_pm_sql_guards_preserve_published_revisions_and_occurrence_identity(self):
+        from psycopg.errors import CheckViolation
+
         self.activate();self.pm.generate(INSTANT);id=self.order_id()
-        raw=sqlite3.connect(self.path);raw.executescript((ROOT/"schema"/"sqlite-pm-guards.sql").read_text());raw.close()
         attacks=("UPDATE pm_template_revisions SET reason='tamper'", "DELETE FROM pm_template_revisions", "UPDATE pm_plan_revisions SET reason='tamper'", "DELETE FROM pm_plan_revisions", "UPDATE pm_weekly_occurrences SET end_utc='2099-01-01'", "UPDATE pm_weekly_occurrences SET supervisor_id='sm2'", "DELETE FROM pm_weekly_occurrences", "DELETE FROM pm_weekly_assets", "UPDATE pm_weekly_assets SET asset_id='a2'")
         for sql in attacks:
             with self.subTest(sql=sql):
-                with self.assertRaises(sqlite3.IntegrityError):
+                with self.assertRaises(CheckViolation):
                     with self.db.transaction() as c:c.execute(sql)
         with self.db.transaction() as c:
             c.execute("UPDATE pm_weekly_occurrences SET submitted_at=:time,executed_at=:time WHERE order_id=:id",dict(time=cal.utc_text(INSTANT),id=id))

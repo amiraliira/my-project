@@ -8,15 +8,12 @@ from unittest.mock import Mock, patch
 from pak_maintenance.api import Api, Request
 from pak_maintenance.common import ApiError, User
 from pak_maintenance.performance_service import PerformanceService
-from test_supervisor_work import BASE, GUARDS
 import test_supervisor_work as supervisor_work
 import test_workflow as workflow
 
 
 class OwnPerformanceTests(unittest.TestCase):
-    schema = BASE + '\n' + GUARDS
-    setUp = workflow.WorkflowCase.setUp
-    tearDown = workflow.WorkflowCase.tearDown
+    setUp = workflow.set_up_postgresql_workflow
     body = workflow.WorkflowCase.body
     grade = workflow.WorkflowCase.grade
     submitted_by_supervisor = supervisor_work.SupervisorWorkTests.submitted_by_supervisor

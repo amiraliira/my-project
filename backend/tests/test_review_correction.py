@@ -3,34 +3,26 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import replace
 from decimal import Decimal
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 from pak_maintenance.api import Api, Request
 from pak_maintenance.common import ApiError, User, audit, dumps, loads
-from pak_maintenance.database import Database
 from pak_maintenance.performance_service import PerformanceService
 from pak_maintenance.pm_archive import PmArchiveService
-from pak_maintenance.work_service import WorkService
 import test_workflow as fixtures
 import test_supervisor_work as supervisor
 import test_pm_service as pm_fixture
 
-ROOT = Path(__file__).resolve().parents[1]
-
-
 class ReviewCorrectionTests(unittest.TestCase):
-    schema = (ROOT / 'schema/sqlite-v12.sql').read_text(encoding='utf-8') + '\n' + supervisor.GUARDS
-    tearDown = fixtures.WorkflowCase.tearDown
     body = fixtures.WorkflowCase.body
     grade = fixtures.WorkflowCase.grade
     submitted_by_supervisor = supervisor.SupervisorWorkTests.submitted_by_supervisor
     finalize = supervisor.SupervisorWorkTests.finalize
 
     def setUp(self):
-        fixtures.WorkflowCase.setUp(self)
+        fixtures.set_up_postgresql_workflow(self)
         self.add_part()
 
     def add_part(self):
@@ -274,28 +266,6 @@ class ReviewCorrectionTests(unittest.TestCase):
         reject_return_without_mutation('head',head)
 
 
-class ReviewCorrectionPostgresqlTests(ReviewCorrectionTests):
-    """The same acceptance over fresh explicitly disposable PostgreSQL databases."""
-    def setUp(self):
-        from pg_test_support import fresh_database
-        config, self.owner = fresh_database(self, prefix='review')
-        self.db = Database(config)
-        self.users = {u.id: u for u in [User('m1', '1', 'مکانیک اول', 'technician', 'مکانیک'),
-            User('m2', '2', 'مکانیک دوم', 'technician', 'مکانیک'), User('e1', '3', 'برق اول', 'technician', 'برق'),
-            User('sm', '4', 'سرپرست مکانیک', 'supervisor', 'مکانیک'), User('se', '5', 'سرپرست برق', 'supervisor', 'برق'),
-            User('head', '6', 'رئیس', 'head'), User('admin', '7', 'مدیر سیستم', 'admin'), User('planner', '8', 'برنامه ریز', 'planner')]}
-        with self.db.transaction() as c:
-            for u in self.users.values():
-                c.execute("INSERT INTO users(id,code,name,role,specialty,active,password_hash,session_epoch) VALUES(:id,:code,:name,:role,:spec,1,'',0)", {'id': u.id, 'code': u.code, 'name': u.name, 'role': u.role, 'spec': u.specialty})
-            c.execute("INSERT INTO assets(id,code,name,hall,line,body) VALUES('asset','A01','پمپ','فرایند','خط یک','{}')")
-            c.execute("INSERT INTO parts(id,code,name,unit,specification) VALUES('part','P001','بلبرینگ','عدد','')")
-        self.work = WorkService(self.db)
-        self.add_part()
-
-    def tearDown(self):
-        pass
-
-
 class PmReviewCorrectionTests(unittest.TestCase):
     tearDown = pm_fixture.PmTests.tearDown
     custom = pm_fixture.PmTests.custom
@@ -371,33 +341,6 @@ class PmReviewCorrectionTests(unittest.TestCase):
                 self.correction()
         with self.db.connect() as c:
             self.assertEqual(before, {table: c.query('SELECT * FROM ' + table) for table in before})
-
-
-class PmReviewCorrectionPostgresqlTests(PmReviewCorrectionTests):
-    def setUp(self):
-        from pg_test_support import fresh_database
-        from pak_maintenance.pm_service import PmService
-        from pak_maintenance.pm_registry import PmRegistry
-        from pak_maintenance.pm_setup import PmSetupService
-        config, self.owner = fresh_database(self, prefix='pmreview')
-        self.db = Database(config)
-        self.users = {u.id: u for u in (User('head', role='head'), User('admin', role='admin'),
-            User('sm', role='supervisor', specialty='مکانیک'), User('sm2', role='supervisor', specialty='مکانیک'),
-            User('se', role='supervisor', specialty='برق'), User('m1', role='technician', specialty='مکانیک'),
-            User('m2', role='technician', specialty='مکانیک'), User('e1', role='technician', specialty='برق'))}
-        with self.db.transaction() as c:
-            for u in self.users.values():
-                c.execute("INSERT INTO users(id,code,name,role,specialty,active,password_hash,session_epoch) VALUES(:id,:id,:id,:role,:spec,1,'',0)", dict(id=u.id, role=u.role, spec=u.specialty))
-            for identifier, code, hall in (('a1', '39-1', 'سالن فرایند'), ('a2', '39-2', 'سالن فرایند'), ('milk', '39-3', 'سالن بسته بندی شیر')):
-                c.execute("INSERT INTO assets(id,code,name,hall,line,body) VALUES(:id,:code,'پمپ',:hall,'خط یک','{}')", dict(id=identifier, code=code, hall=hall))
-        self.work = WorkService(self.db)
-        self.pm = PmService(self.db, self.work)
-        self.work.pm_service = self.pm
-        self.registry, self.setup = PmRegistry(self.db), PmSetupService(self.db, self.pm)
-        self.seed_review()
-
-    def tearDown(self):
-        pass
 
 
 if __name__ == '__main__':

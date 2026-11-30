@@ -1,8 +1,7 @@
-"""Real SQLite tests plus clearly isolated PostgreSQL driver fault injection.
+"""Offline SQLite compatibility, PostgreSQL schema acceptance and driver fault injection.
 
-No company database is opened and no database server is contacted. Fault
-injection checks transaction lifecycle / binding boundaries; it does not replace
-the PostgreSQL integration, SCRAM, certificate, and concurrency acceptance gates.
+Native acceptance uses explicitly disposable PostgreSQL fixtures. Scripted cases
+isolate transaction and binding boundaries.
 """
 
 from __future__ import annotations
@@ -31,6 +30,7 @@ from pak_maintenance.database import (
     compile_sql,
 )
 from pak_maintenance.network_policy import NetworkPolicyError
+from pg_test_support import fresh_database
 
 
 @contextmanager
@@ -526,34 +526,29 @@ class PostgreSQLBoundaryTests(unittest.TestCase):
 
 class SchemaInspectionTests(unittest.TestCase):
     def test_exported_data_free_schema12_is_verified_without_mutation(self):
-        schema = (Path(__file__).resolve().parents[1] / "schema" / "sqlite-v12.sql").read_text(encoding="utf-8")
-        schema += "\n" + "\n".join(path.read_text(encoding="utf-8") for path in sorted((Path(__file__).resolve().parents[1] / "schema").glob("sqlite-*-guards.sql")))
-        schema += "\n" + (Path(__file__).resolve().parents[1] / "schema" / "sqlite-pm-routing-v11.sql").read_text(encoding="utf-8")
-        with fixture_directory() as directory:
-            path = directory / "fixture.db"
-            create_fixture(path, schema)
-            fingerprint = hashlib.sha256(path.read_bytes()).hexdigest()
-            database = Database(DatabaseConfig("sqlite", str(path)))
-            database.verify_schema()
-            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), fingerprint)
-            with database.connect() as connection:
-                self.assertEqual(connection.scalar("SELECT COUNT(*) FROM users"), 0)
-                self.assertEqual(connection.scalar("SELECT COUNT(*) FROM orders"), 0)
+        config, _ = fresh_database(self, prefix="inspect")
+        database = Database(config)
+        catalog = """
+            SELECT relname, relkind, relacl::text
+            FROM pg_class WHERE relnamespace='public'::regnamespace ORDER BY relname
+        """
+        with database.transaction(write=False) as connection:
+            before = connection.query(catalog)
+        database.verify_schema()
+        with database.transaction(write=False) as connection:
+            self.assertEqual(connection.query(catalog), before)
+            self.assertEqual(connection.query("SELECT version FROM schema_version"), [{"version": 12}])
+            self.assertEqual(connection.scalar("SELECT COUNT(*) FROM users"), 0)
+            self.assertEqual(connection.scalar("SELECT COUNT(*) FROM orders"), 0)
 
     def test_missing_score_evidence_and_returned_stock_columns_fail_schema_gate(self):
-        schema = (Path(__file__).resolve().parents[1] / "schema" / "sqlite-v12.sql").read_text(encoding="utf-8")
-        schema += "\n" + "\n".join(path.read_text(encoding="utf-8") for path in sorted((Path(__file__).resolve().parents[1] / "schema").glob("sqlite-*-guards.sql")))
-        schema += "\n" + (Path(__file__).resolve().parents[1] / "schema" / "sqlite-pm-routing-v11.sql").read_text(encoding="utf-8")
         for mutation in ("DROP TABLE completed_scores", "ALTER TABLE parts ADD COLUMN stock INTEGER"):
-            with self.subTest(mutation=mutation), fixture_directory() as directory:
-                path = directory / "fixture.db"
-                create_fixture(path, schema)
-                database = Database(DatabaseConfig("sqlite", str(path)))
-                database.verify_schema()
-                with database.transaction() as connection:
+            with self.subTest(mutation=mutation):
+                config, owner = fresh_database(self, prefix="inspect")
+                with owner.transaction() as connection:
                     connection.execute(mutation)
                 with self.assertRaises(SchemaMismatchError):
-                    database.verify_schema()
+                    Database(config).verify_schema()
 
     def test_missing_or_old_schema_is_refused_without_changes(self):
         for schema in (

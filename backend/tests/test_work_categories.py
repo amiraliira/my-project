@@ -1,14 +1,10 @@
 """Exercise the new work categories and preserve records across the owner upgrade."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
-from pathlib import Path
-import sqlite3
-import tempfile
 from threading import Barrier
 import unittest
 
 from pak_maintenance.common import ApiError, User
-from pak_maintenance.database import Database, DatabaseConfig, SchemaMismatchError
+from pak_maintenance.database import Database, SchemaMismatchError
 from pak_maintenance.master_data import CatalogService
 from pak_maintenance.work_category_contract import verify_work_category_contract
 from pak_maintenance.work_category_migration import preflight_postgresql_v11, upgrade_postgresql_v11
@@ -35,16 +31,8 @@ def report(kind, *, technician=TECHNICIAN, **fields):
 
 class WorkCategoryWorkflowTests(unittest.TestCase):
     def setUp(self):
-        directory = ROOT / '.build'
-        directory.mkdir(exist_ok=True)
-        temporary = tempfile.TemporaryDirectory(prefix='work-categories-', dir=directory)
-        self.addCleanup(temporary.cleanup)
-        path = Path(temporary.name) / 'fixture.db'
-        with sqlite3.connect(path) as connection:
-            for script in (ROOT/'schema/sqlite-v12.sql', *sorted((ROOT/'schema').glob('sqlite-*-guards.sql')), ROOT/'schema/sqlite-pm-routing-v11.sql'):
-                connection.executescript(script.read_text(encoding='utf-8-sig'))
-        connection.close()
-        self.db = Database(DatabaseConfig(provider='sqlite', database=str(path), development=True))
+        config, _ = fresh_database(self, prefix='categories')
+        self.db = Database(config)
         self.work = WorkService(self.db)
         seed(self.db)
 
@@ -102,18 +90,18 @@ class WorkCategoryWorkflowTests(unittest.TestCase):
 
 class WorkCategoryConstraintTests(unittest.TestCase):
     def test_schema_admission_rejects_different_category_literals(self):
-        for category in ('cm', 'C M'):
-            with self.subTest(category=category), closing(sqlite3.connect(':memory:')) as raw:
-                raw.execute("CREATE TABLE orders(type TEXT CONSTRAINT ck_orders_work_type "
-                            f"CHECK(type IN ('PM','EM','{category}','PROJECT','GENERAL')))")
-                class Metadata:
-                    is_sqlite = True
-
-                    def scalar(self, sql):
-                        return raw.execute(sql).fetchone()[0]
-
-                with self.assertRaisesRegex(SchemaMismatchError, 'work-type constraint'):
-                    verify_work_category_contract(Metadata())
+        _, owner = fresh_database(self, prefix='categorychk', initialize=False)
+        with owner.transaction() as connection:
+            for category in ('cm', 'C M'):
+                connection.execute(
+                    "CREATE TABLE orders(type TEXT CONSTRAINT ck_orders_work_type "
+                    f"CHECK(type IN ('PM','EM','{category}','PROJECT','GENERAL')))"
+                )
+                with self.subTest(category=category), self.assertRaisesRegex(
+                    SchemaMismatchError, 'work-type constraint'
+                ):
+                    verify_work_category_contract(connection)
+                connection.execute('DROP TABLE orders')
 
 
 class WorkCategoryMigrationPostgresqlTests(unittest.TestCase):

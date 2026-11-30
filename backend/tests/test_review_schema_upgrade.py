@@ -172,8 +172,7 @@ class PmArchiveCorrectionGuardTests(unittest.TestCase):
         with patch.object(pm_archive, '_insert', side_effect=tampered_insert):
             with self.assertRaises(Exception) as rejected:
                 self.correction()
-        if not self.db.is_sqlite:
-            self.assertEqual(rejected.exception.sqlstate, '23514')
+        self.assertEqual(rejected.exception.sqlstate, '23514')
         with self.db.connect() as c:
             self.assertEqual(before, {table: c.query('SELECT * FROM ' + table) for table in before})
 
@@ -196,11 +195,6 @@ class PmArchiveCorrectionGuardTests(unittest.TestCase):
         for index, mutate in enumerate(mutations):
             with self.subTest(case=index):
                 self.reject_snapshot(mutate)
-
-
-class PmArchiveCorrectionGuardPostgresqlTests(PmArchiveCorrectionGuardTests):
-    setUp = review_fixtures.PmReviewCorrectionPostgresqlTests.setUp
-    tearDown = review_fixtures.PmReviewCorrectionPostgresqlTests.tearDown
 
 
 def load_tool():

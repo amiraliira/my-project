@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import shutil
-import sqlite3
 import threading
 import unittest
 import uuid
@@ -12,28 +11,20 @@ from decimal import Decimal
 from pathlib import Path
 
 from pak_maintenance.common import ApiError, User, dumps, loads, now
-from pak_maintenance.database import Database, DatabaseConfig
+from pg_test_support import fresh_database
+from pak_maintenance.database import Database
 from pak_maintenance.master_data import CatalogService, MasterDataService
 from pak_maintenance.security import verify_password
 
 
 class MasterDataTests(unittest.TestCase):
     def setUp(self):
+        config, self.owner_db = fresh_database(self, prefix="masterdata")
+        self.db = Database(config)
         self.fixture_root = Path(__file__).resolve().parent / ".master-data-test-data"
         self.fixture_root.mkdir(mode=0o755, exist_ok=True)
         self.directory = self.fixture_root / uuid.uuid4().hex
         self.directory.mkdir(mode=0o755)
-        path = self.directory / "fixture.db"
-        schema = (Path(__file__).resolve().parents[1] / "schema" / "sqlite-v12.sql").read_text(encoding="utf-8")
-        schema += "\n" + "\n".join(p.read_text(encoding="utf-8") for p in sorted((Path(__file__).resolve().parents[1] / "schema").glob("sqlite-*-guards.sql")))
-        schema += "\n" + (Path(__file__).resolve().parents[1] / "schema" / "sqlite-pm-routing-v11.sql").read_text(encoding="utf-8")
-        raw = sqlite3.connect(path)
-        try:
-            raw.executescript(schema)
-            raw.commit()
-        finally:
-            raw.close()
-        self.db = Database(DatabaseConfig("sqlite", str(path)))
         self.service = MasterDataService(self.db, self.directory)
         self.people = {}
         with self.db.transaction() as connection:
@@ -195,9 +186,11 @@ class MasterDataTests(unittest.TestCase):
             self.assertEqual(connection.scalar("SELECT COUNT(*) FROM assets"), 1)
 
     def test_audit_failure_rolls_back_asset_write(self):
-        with self.db.transaction() as connection:
-            connection.execute("CREATE TRIGGER inject_audit_failure BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'fixture audit failure'); END")
-        with self.assertRaises(sqlite3.IntegrityError):
+        from psycopg.errors import CheckViolation
+
+        with self.owner_db.transaction() as connection:
+            connection.execute("ALTER TABLE audit ADD CONSTRAINT inject_audit_failure CHECK (false) NOT VALID")
+        with self.assertRaises(CheckViolation):
             self.service.save_asset(self.admin, self.asset_body())
         with self.db.connect() as connection:
             self.assertEqual(connection.scalar("SELECT COUNT(*) FROM assets"), 1)

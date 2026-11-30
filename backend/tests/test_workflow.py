@@ -18,6 +18,7 @@ from pak_maintenance.performance_service import PerformanceService
 from pak_maintenance.reporting_service import ReportingService
 from pak_maintenance.quantity import units, value
 from pak_maintenance.score_facts import participant_score, round_score, decimal_add, stored_decimal
+from pg_test_support import assert_database_constraints, fresh_database
 
 
 SCHEMA = """
@@ -46,6 +47,37 @@ CREATE INDEX ix_participant_person ON participants(person_id,order_id);
 """
 
 
+def seed_workflow(test):
+    users = (
+        User("m1", "1", "مکانیک اول", "technician", "مکانیک"),
+        User("m2", "2", "مکانیک دوم", "technician", "مکانیک"),
+        User("e1", "3", "برق اول", "technician", "برق"),
+        User("sm", "4", "سرپرست مکانیک", "supervisor", "مکانیک"),
+        User("sm2", "5", "سرپرست مکانیک دوم", "supervisor", "مکانیک"),
+        User("se", "6", "سرپرست برق", "supervisor", "برق"),
+        User("head", "7", "رئیس", "head"),
+        User("admin", "8", "مدیر سیستم", "admin"),
+        User("planner", "9", "برنامه ریز", "planner"),
+    )
+    test.users = {user.id: user for user in users}
+    with test.db.transaction() as c:
+        for user in users:
+            c.execute(
+                "INSERT INTO users(id,code,name,role,specialty,active,password_hash,session_epoch) "
+                "VALUES(:id,:code,:name,:role,:spec,1,'',0)",
+                {"id": user.id, "code": user.code, "name": user.name, "role": user.role, "spec": user.specialty},
+            )
+        c.execute("INSERT INTO assets(id,code,name,hall,line,body) VALUES('asset','A01','پمپ','فرایند','خط یک','{}')")
+        c.execute("INSERT INTO parts(id,code,name,unit,specification) VALUES('part','P001','بلبرینگ','عدد','')")
+    test.work = WorkService(test.db)
+
+
+def set_up_postgresql_workflow(test):
+    config, _ = fresh_database(test, prefix="workflow")
+    test.db = Database(config)
+    seed_workflow(test)
+
+
 class WorkflowCase(unittest.TestCase):
     def setUp(self):
         self.directory = Path(__file__).resolve().parent / ".workflow-fixtures" / uuid4().hex
@@ -55,13 +87,7 @@ class WorkflowCase(unittest.TestCase):
         raw.executescript(getattr(self, "schema", SCHEMA))
         raw.close()
         self.db = Database(DatabaseConfig(provider="sqlite", database=str(self.path), development=True))
-        self.users = {u.id: u for u in [User("m1", "1", "مکانیک اول", "technician", "مکانیک"), User("m2", "2", "مکانیک دوم", "technician", "مکانیک"), User("e1", "3", "برق اول", "technician", "برق"), User("sm", "4", "سرپرست مکانیک", "supervisor", "مکانیک"), User("sm2", "5", "سرپرست مکانیک دوم", "supervisor", "مکانیک"), User("se", "6", "سرپرست برق", "supervisor", "برق"), User("head", "7", "رئیس", "head"), User("admin", "8", "مدیر سیستم", "admin"), User("planner", "9", "برنامه ریز", "planner")]}
-        with self.db.transaction() as c:
-            for u in self.users.values():
-                c.execute("INSERT INTO users(id,code,name,role,specialty,active,password_hash,session_epoch) VALUES(:id,:code,:name,:role,:spec,1,'',0)", {"id": u.id, "code": u.code, "name": u.name, "role": u.role, "spec": u.specialty})
-            c.execute("INSERT INTO assets(id,code,name,hall,line,body) VALUES('asset','A01','پمپ','فرایند','خط یک','{}')")
-            c.execute("INSERT INTO parts(id,code,name,unit,specification) VALUES('part','P001','بلبرینگ','عدد','')")
-        self.work = WorkService(self.db)
+        seed_workflow(self)
 
     def tearDown(self):
         shutil.rmtree(self.directory)
@@ -487,10 +513,7 @@ class WorkflowCase(unittest.TestCase):
 
 
 class FullSchemaWorkflowTests(unittest.TestCase):
-    schema_directory = Path(__file__).resolve().parent.parent / "schema"
-    schema = (schema_directory / "sqlite-v12.sql").read_text(encoding="utf-8") + "\n" + "\n".join(p.read_text(encoding="utf-8") for p in sorted(schema_directory.glob("sqlite-*-guards.sql"))) + "\n" + (schema_directory / "sqlite-pm-routing-v11.sql").read_text(encoding="utf-8")
-    setUp = WorkflowCase.setUp
-    tearDown = WorkflowCase.tearDown
+    setUp = set_up_postgresql_workflow
     body = WorkflowCase.body
     submitted = WorkflowCase.submitted
     grade = WorkflowCase.grade
@@ -505,17 +528,19 @@ class FullSchemaWorkflowTests(unittest.TestCase):
         report = PerformanceService(self.db).report(self.users["head"], period="monthly", year=1405, month=7)
         self.assertEqual(report["totals"]["score"], row["score"])
         self.assertEqual(ReportingService(self.db, self.work).dashboard(self.users["head"])["score"], row["score"])
-        with self.db.connect() as c:
-            self.assertEqual(c.query("PRAGMA foreign_key_check"), [])
-            self.assertEqual(c.scalar("PRAGMA integrity_check"), "ok")
-            self.assertNotIn("stock", {column["name"] for column in c.query("PRAGMA table_info(parts)")})
+        assert_database_constraints(self, self.db)
+        with self.db.transaction(write=False) as c:
+            self.assertGreater(c.scalar("SELECT COUNT(*) FROM pg_constraint WHERE conrelid='public.orders'::regclass AND contype='f'"), 0)
+            self.assertEqual(c.scalar("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='parts' AND column_name='stock'"), 0)
 
     def test_approved_consumption_and_scoring_evidence_cannot_be_changed(self):
+        from psycopg.errors import CheckViolation
+
         row = self.ready_head()
         self.work.decision(self.users["head"], row["id"], self.head_body(row, Decimal("2.25")))
         for statement in ("UPDATE part_consumptions SET quantity_units=2", "DELETE FROM part_consumptions", "DELETE FROM part_consumption_totals", "UPDATE completed_scores SET score_cents=999", "DELETE FROM completed_scores"):
             with self.subTest(statement=statement):
-                with self.assertRaises(sqlite3.IntegrityError):
+                with self.assertRaises(CheckViolation):
                     with self.db.transaction() as c:
                         c.execute(statement)
         with self.db.connect() as c:
