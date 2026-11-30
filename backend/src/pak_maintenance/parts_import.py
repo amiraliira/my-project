@@ -75,7 +75,7 @@ class PartsImportService:
             if not args:
                 continue
             placeholders = ','.join(':' + key for key in args)
-            suffix = ' ORDER BY code,id' + (' FOR UPDATE' if lock and not c.is_sqlite else '')
+            suffix = ' ORDER BY code,id' + (' FOR UPDATE' if lock else '')
             for row in c.query('SELECT ' + _DB_FIELDS + ' FROM parts WHERE code IN (' + placeholders + ')' + suffix, args):
                 result[row['code']] = dict(row)
         return result

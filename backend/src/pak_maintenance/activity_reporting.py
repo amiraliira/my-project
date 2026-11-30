@@ -46,20 +46,11 @@ class ActivityReport:
                     page=page, size=size, offset=(page - 1) * size)
 
     @staticmethod
-    def cte(connection, viewer):
-        if connection.is_sqlite:
-            # The same registered parser as the legacy EM report rejects
-            # duplicate keys and malformed/non-object legacy JSON safely.
-            body = "pak_em_reporting_body(o.body)"
-            stopped = "json_type(report_body,'$.productionStopped')='true'"
-            minutes = """CASE WHEN json_type(report_body,'$.downtimeMinutes')='integer'
-AND json_extract(report_body,'$.downtimeMinutes') BETWEEN 0 AND 1440
-THEN CAST(json_extract(report_body,'$.downtimeMinutes') AS INTEGER) END"""
-        else:
-            body = """CASE WHEN o.body IS JSON OBJECT WITH UNIQUE KEYS
+    def cte(viewer):
+        body = """CASE WHEN o.body IS JSON OBJECT WITH UNIQUE KEYS
 AND pg_input_is_valid(o.body,'jsonb') THEN o.body::jsonb ELSE '{}'::jsonb END"""
-            stopped = "report_body->'productionStopped'='true'::jsonb"
-            minutes = """CASE WHEN jsonb_typeof(report_body->'downtimeMinutes')='number'
+        stopped = "report_body->'productionStopped'='true'::jsonb"
+        minutes = """CASE WHEN jsonb_typeof(report_body->'downtimeMinutes')='number'
 AND report_body->>'downtimeMinutes' ~ '^[0-9]{1,4}$'
 THEN CASE WHEN (report_body->>'downtimeMinutes')::integer BETWEEN 0 AND 1440
 THEN (report_body->>'downtimeMinutes')::integer END END"""
@@ -108,7 +99,7 @@ COALESCE(SUM(stopped),0) AS stopped_count"""
         # SQL identifiers below are selected only from closed server-side lists.
         sorting = METRICS[args["metric"]]
         with self.db.transaction(write=False) as c:
-            sql = self.cte(c, viewer)
+            sql = self.cte(viewer)
             totals, type_counts = self.totals(c, sql, args)
             count = int(c.scalar(sql + "SELECT COUNT(*) FROM (SELECT " + grouping + " FROM facts GROUP BY " + grouping + ") grouped", args))
             rows = c.query(sql + "SELECT hall," + line + "," + self.aggregate_projection() +
@@ -132,7 +123,7 @@ COALESCE(SUM(stopped),0) AS stopped_count"""
             args["line"] = text(line, maximum=300, trim=False)
             where += " AND line=:line"
         with self.db.transaction(write=False) as c:
-            sql = self.cte(c, viewer)
+            sql = self.cte(viewer)
             totals, type_counts = self.totals(c, sql, args, where)
             selected = c.query(sql + "SELECT id,stopped,downtime FROM facts" + where +
                                " ORDER BY work_date DESC,id DESC LIMIT :size OFFSET :offset", args)

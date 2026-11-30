@@ -1,6 +1,5 @@
 """Explicit guard-only core 10 -> 11 maintenance; startup never invokes it."""
 from pathlib import Path
-import sqlite3
 
 from .database import Database, SchemaMismatchError, _REQUIRED_COLUMNS
 from .core_schema_migration import _role_name, _verify_authority, _verify_complete_review_storage
@@ -45,28 +44,3 @@ def upgrade_postgresql_v10(database,*,runtime_user,schema_directory=None):
         return dict(schemaVersion=11,alreadyApplied=before['alreadyApplied'],
                     optionalOeePreserved=before['optionalOeePresent'],existingOperationalDataChanged=False,
                     historicalArchivesRewritten=False,issuedIdentityChanged=False)
-
-
-def upgrade_sqlite_v10(database,*,schema_directory=None):
-    """Offline fixture adapter only, never the hosted application's provider."""
-    if not isinstance(database,Database) or not database.is_sqlite:
-        raise ValueError('SQLite upgrade is only for the explicit offline fixture adapter')
-    directory=Path(schema_directory) if schema_directory else Path(__file__).absolute().parents[2]/'schema'
-    script=(directory/'sqlite-pm-routing-v11.sql').read_text(encoding='utf-8-sig')
-    with database.transaction() as c:
-        versions=c.query('SELECT version FROM schema_version')
-        if versions==[{'version':11}]:
-            database._verify_schema_connection(c,expected_version=11)
-            return dict(schemaVersion=11,alreadyApplied=True,existingOperationalDataChanged=False)
-        database._verify_schema_connection(c,expected_version=10)
-        statement=''
-        for line in script.splitlines(keepends=True):
-            statement+=line
-            if sqlite3.complete_statement(statement):
-                c.raw.execute(statement)
-                statement=''
-        if statement.strip():
-            raise ValueError('Incomplete SQLite fixture migration statement')
-        c.execute('UPDATE schema_version SET version=11 WHERE version=10')
-        database._verify_schema_connection(c,expected_version=11)
-        return dict(schemaVersion=11,alreadyApplied=False,existingOperationalDataChanged=False)

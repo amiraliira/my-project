@@ -62,7 +62,7 @@ def main():
         probe.bind(("127.0.0.1", args.port))
     suffix = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_" + secrets.token_hex(4)
     directory = project / ".build" / ("pg-qa-rc4-" + suffix)
-    directory.mkdir()
+    directory.mkdir(parents=True)
     tls = directory / "tls"
     tls.mkdir()
     stamp = datetime.now(timezone.utc)

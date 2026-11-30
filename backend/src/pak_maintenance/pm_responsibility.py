@@ -150,18 +150,16 @@ class PmResponsibilityMixin:
         def operation(c):
             from .security import assert_live_actor
             assert_live_actor(c, user)
-            lock = "" if c.is_sqlite else " FOR UPDATE OF p"
             row = c.one("SELECT p.version,p.supervisor_id,p.body,f.mapping_status FROM pm_weekly_plans p "
-                        "JOIN pm_templates f ON f.id=p.template_id WHERE p.id=:id" + lock, {"id": identifier})
+                        "JOIN pm_templates f ON f.id=p.template_id WHERE p.id=:id FOR UPDATE OF p", {"id": identifier})
             if row is None:
                 raise ApiError(404, "برنامهٔ PM پیدا نشد.")
             if row["version"] != expected or row["supervisor_id"] != previous:
                 raise ApiError(409, "مسئول یا نسخهٔ برنامه تغییر کرده است. بازبینی را دوباره اجرا کنید.")
             if row["mapping_status"] == "retired":
                 raise ApiError(409, "تغییر مسئول برنامهٔ بایگانی‌شده مجاز نیست.")
-            target_lock = "" if c.is_sqlite else " FOR UPDATE"
             if not c.one("SELECT id FROM users WHERE id=:target AND active=1 AND role='supervisor' "
-                         "AND trim(specialty)<>''" + target_lock, {"target": target}):
+                         "AND trim(specialty)<>'' FOR UPDATE", {"target": target}):
                 raise ApiError(400, "سرپرست مقصد باید فعال و دارای واحد مشخص باشد.")
             stamp = now()
             updated = loads(row["body"])
@@ -219,8 +217,7 @@ class PmResponsibilityMixin:
         def operation(c):
             from .security import assert_live_actor
             assert_live_actor(c, user)
-            lock = "" if c.is_sqlite else " FOR UPDATE"
-            row = c.one("SELECT * FROM orders WHERE id=:id" + lock, {"id": id})
+            row = c.one("SELECT * FROM orders WHERE id=:id FOR UPDATE", {"id": id})
             if row is None:
                 raise ApiError(404, "برگه پیدا نشد.")
             if row["version"] != expected:
@@ -235,7 +232,7 @@ class PmResponsibilityMixin:
             if target == owner:
                 raise ApiError(409, "این سرپرست هم‌اکنون مسئول برگه است.")
             person = c.one("SELECT id FROM users WHERE id=:target AND active=1 AND role='supervisor' "
-                           "AND trim(specialty)<>''" + lock, {"target": target})
+                        "AND trim(specialty)<>'' FOR UPDATE", {"target": target})
             if not person:
                 raise ApiError(400, "یک سرپرست فعال با تیم مشخص انتخاب کنید.")
             stamp = now()

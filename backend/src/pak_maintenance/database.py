@@ -582,6 +582,8 @@ class Database:
             versions = connection.query("SELECT version FROM schema_version")
             if len(versions) != 1 or type(versions[0]["version"]) is not int or versions[0]["version"] != expected_version:
                 raise SchemaMismatchError(f"Database schema must have exactly one version-{expected_version} marker. Apply the supplied explicit upgrades while writers are stopped; startup never migrates data.")
+            if self.is_sqlite and expected_version >= 11:
+                raise SchemaMismatchError(f"Schema {expected_version} requires PostgreSQL.")
             for table, required in _REQUIRED_COLUMNS.items():
                 if self.is_sqlite:
                     columns = {row["name"] for row in connection.query(f"PRAGMA table_info({table})")}
