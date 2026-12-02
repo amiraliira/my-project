@@ -2,7 +2,7 @@
 
 [Project README](../../README.md) · [Backend](../README.md) · [Database upgrade and backup](../schema/README.md) · [Nginx deployment](../../deploy/README.md)
 
-PAK **2.0.0-rc.13, delivery revision 2** requires **core schema 12**. The optional **OEE module uses version 1**.
+PAK **2.0.0-rc.13, delivery revision 3** requires **core schema 13**. The optional **OEE module uses version 1**.
 Verify the core schema and backend startup before activating OEE.
 
 **Already using OEE successfully? No OEE SQL is required for this revision.**
@@ -66,7 +66,7 @@ output for private review rather than sending the private `backend.env` file. **
 
 1. For an actual module installation, stop all PAK writers during the maintenance window; see the [database backup procedure](../schema/README.md#2-back-up-the-current-database).
 2. Complete its [native backup and restore drill](../schema/README.md#2-back-up-the-current-database).
-3. [Upgrade and verify core schema **12**](../schema/README.md#3-apply-only-the-required-migrations). Keep the backup path in the same terminal.
+3. [Upgrade and verify core schema **13**](../schema/README.md#3-apply-only-the-required-migrations). Keep the backup path in the same terminal.
 4. Confirm `pak` is the existing limited runtime role and `admin` owns the schema. Substitute the inspected actual container/database/role names consistently if they differ from the examples.
 
 ```sh
@@ -95,7 +95,7 @@ guarded transaction. This copies a SQL file; it does not execute it yet.
 docker cp schema/postgresql-oee-v1.sql FanipakDB:/tmp/pak-oee-v1-rc13.sql
 ```
 
-Run the following whole block. It explicitly checks core 12, a separate limited
+Run the following whole block. It explicitly checks core 13, a separate limited
 runtime role, and absence of all OEE tables before creating anything. All DDL,
 marker insertion and grants commit together; any SQL error stops and rolls back.
 
@@ -106,8 +106,8 @@ SET LOCAL search_path TO public,pg_catalog;
 SELECT pg_advisory_xact_lock(158137761,1);
 DO $guard$
 BEGIN
- IF (SELECT array_agg(version) FROM public.schema_version) IS DISTINCT FROM ARRAY[12] THEN
-  RAISE EXCEPTION 'Core schema 12 is required before enabling OEE in this release';
+ IF (SELECT array_agg(version) FROM public.schema_version) IS DISTINCT FROM ARRAY[13] THEN
+  RAISE EXCEPTION 'Core schema 13 is required before enabling OEE in this release';
  END IF;
  IF current_user='pak' OR NOT EXISTS (
   SELECT 1 FROM pg_roles WHERE rolname='pak'
@@ -134,7 +134,7 @@ SQL
 Expected: exit code zero and `COMMIT`, with no errors. Existing core rows and passwords remain
 unchanged. Do not run the raw creation file twice or run it outside this explicit
 transaction. Its historical module version remains 1 across supported core
-upgrades; this delivery's activation prerequisites are core 12. **STOP** on any error, retain it and inspect the actual module state before retrying. Do not delete existing OEE objects to satisfy an absence check.
+upgrades; this delivery's activation prerequisites are core 13. **STOP** on any error, retain it and inspect the actual module state before retrying. Do not delete existing OEE objects to satisfy an absence check.
 
 ## 3. Verify the module and runtime access
 
@@ -187,7 +187,7 @@ investigate those sources rather than issuing `GRANT ALL` or deleting history.
 Do not turn `pak` into the table owner. The two immutable evidence guards must
 remain enabled.
 
-From the same selected runtime configuration, repeat `python -B tools/check_database.py --json`. Expect exit code **0**, `status: ready`, `coreVerified: true`, core marker `[12]`, OEE marker `[1]`, both enabled guards and matching limited runtime rights. A new module normally has zero lines/sheets; an existing module retains its recorded counts. **STOP** if these checks fail; owner SQL success alone does not prove runtime access.
+From the same selected runtime configuration, repeat `python -B tools/check_database.py --json`. Expect exit code **0**, `status: ready`, `coreVerified: true`, core marker `[13]`, OEE marker `[1]`, both enabled guards and matching limited runtime rights. A new module normally has zero lines/sheets; an existing module retains its recorded counts. **STOP** if these checks fail; owner SQL success alone does not prove runtime access.
 
 ## 4. Start the application and use OEE
 

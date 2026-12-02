@@ -2,15 +2,10 @@
 
 [Project README](../../README.md) · [Backend](../README.md) · [Optional OEE](../oee/README.md)
 
-The backend **PAK 2.0.0rc13, package revision 2** requires **core schema 12**.
+The backend **PAK 2.0.0rc13, package revision 3** requires **core schema 13**.
 Optional OEE uses module version **1**.
 
-After a verified backup, upgrade core **11 to 12** to enable the new work types.
-If the current database is at core **10**, apply **10 to 11** first. A valid core
-**12** can proceed directly to startup checks. Revision 2 adds no migration on
-top of revision 1. Run upgrades explicitly as the
-database owner using section 3. Existing report categories, passwords, issued PM
-identities, archives and installed OEE data are preserved.
+After a verified backup, run the migration from your current core version to **13**. If the current database already uses core 12, run only [12 to 13](#core-12-to-13). The database owner runs migrations explicitly. Existing report categories, passwords, issued PM identities, archives and installed OEE data are preserved.
 
 The application version, PostgreSQL version, core schema and OEE module version
 are independent. A single schema marker is a prerequisite, not proof of every
@@ -43,7 +38,7 @@ docker exec -i FanipakDB psql -X -v ON_ERROR_STOP=1 -U admin -d pak_maintenance 
 ```
 
 `inspect.sql` only reads data. Expected: exactly one core version row, either
-**8**, **9**, **10**, **11** or **12**. The role `pak` should exist with all administrative flags
+**8**, **9**, **10**, **11**, **12** or **13**. The role `pak` should exist with all administrative flags
 and `public_schema_create` false. Application table owners should be the
 maintenance role, not `pak`. The OEE table list is either empty or all four tables
 with module marker 1. A partial OEE installation needs investigation before any
@@ -69,7 +64,7 @@ umask 077
 PAK_SNAPSHOT_DIR="$HOME/Desktop/PAK-data/backups"
 PAK_BACKUP_STAMP=$(date +%Y%m%d-%H%M%S)
 mkdir -p "$PAK_SNAPSHOT_DIR"
-PAK_BACKUP_FILE="$PAK_SNAPSHOT_DIR/pak-before-core12-$PAK_BACKUP_STAMP.dump"
+PAK_BACKUP_FILE="$PAK_SNAPSHOT_DIR/pak-before-core13-$PAK_BACKUP_STAMP.dump"
 ```
 
 Run the dump. Continue only if this command exits successfully:
@@ -123,9 +118,10 @@ and 2. The SQL examples assume the working runtime role is `pak`.
 
 | Actual core marker | Action |
 | --- | --- |
-| **10** | Run 10-to-11, verify marker 11, then run 11-to-12. |
-| **11** | Run 11-to-12 and verify marker 12. |
-| **12** | Skip the SQL and verify the complete runtime contract. |
+| **10** | Apply 10-to-11, 11-to-12 and 12-to-13 in sequence. Check each resulting marker. |
+| **11** | Apply 11-to-12 and 12-to-13 in sequence. Check each resulting marker. |
+| **12** | Apply 12-to-13 and verify marker 13. |
+| **13** | Run the runtime contract check. |
 | 8 or 9 | Use the older-version appendix to reach 10 first. |
 | Anything else, absent or multiple | Stop and inspect the database before proceeding. |
 
@@ -167,6 +163,18 @@ with `--owner-config` and `--runtime-user`, a protected owner configuration, and
 the native backup tools. For ordinary Uvicorn startup, use the limited runtime
 login.
 
+### Core 12 to 13
+
+From the extracted release's `backend` directory, with all writers stopped and a verified backup, run the following as the database owner. The example uses runtime role `pak`.
+
+```sh
+cd "$HOME/Desktop/PAK-Project/backend"
+docker exec -i FanipakDB psql -X -v ON_ERROR_STOP=1 -U admin -d pak_maintenance < schema/postgresql-upgrade-12-to-13.sql
+docker exec FanipakDB psql -X -v ON_ERROR_STOP=1 -U admin -d pak_maintenance -c 'SELECT version FROM public.schema_version;'
+```
+
+Expect one row with version **13**. If your runtime role is different, set the PostgreSQL session variable `pak.runtime_user` to that existing limited role in the same `psql` session, before running the SQL file. Existing location names enter the registry as onsite. The migration captures the equipment location currently associated with each old report. Locations that had already changed before this upgrade cannot be reconstructed from the old order record alone.
+
 Use only these versioned upgrade scripts on a populated database. If a script
 fails, keep the error and inspect the marker and PostgreSQL state before retrying.
 
@@ -177,8 +185,8 @@ docker exec -i FanipakDB psql -X -v ON_ERROR_STOP=1 -U admin -d pak_maintenance 
 ```
 
 Compare `before.txt` and `after.txt` while writers are stopped. Expect core marker
-**12**, with the same recorded table counts, account count, password-hash fingerprint
-and installed OEE marker on an upgrade from core 10 or 11. The 10-to-11 step
+**13**, with the same recorded business table counts, account count, password-hash fingerprint
+and installed OEE marker. The 10-to-11 step
 updates PM guards and the 11-to-12 step expands the order type constraint.
 Earlier upgrades can also create their versioned evidence structures. Backend
 startup verifies the complete runtime contract and permissions.
@@ -266,7 +274,7 @@ COMMIT;
 SQL
 ```
 
-Expected after the update: one schema row `12`; a `pak` row with all administrative flags and
+Expected after the update: one schema row `13`; a `pak` row with all administrative flags and
 `public_schema_create` false; no application tables in the last result. The
 maintenance role may legitimately have administrative authority. Reaching the
 runtime-role guard means earlier checks passed, but later guard/permission checks
@@ -335,11 +343,11 @@ imports PM files, migrates data or changes a password. Interpret the result:
 
 Keep the diagnostic output private when it contains installation details. Then
 use the [foreground startup and health check](../README.md#4-start-in-the-foreground).
-For this delivery, expect **2.0.0rc13, revision 2, API 8 and core schema 12**;
+For this delivery, expect **2.0.0rc13, revision 3, API 8 and core schema 13**;
 rc12/API 7/core 10 output identifies an older backend. Successful startup and the
 matching health response remain required after the read-only diagnostic.
 
-### Provision a missing login on an existing verified schema 12
+### Provision a missing login on an existing verified schema 13
 
 Use only after confirming
 `pak` does not exist and the administrator owns the application schema and is
@@ -361,7 +369,7 @@ REVOKE CREATE ON SCHEMA public FROM pak;
 GRANT SELECT ON public.schema_version TO pak;
 GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE
  public.pm_responsibility_transfers,public.participant_grading_policies,
- public.pm_submission_archive,public.users,public.sessions,public.assets,
+ public.pm_submission_archive,public.users,public.sessions,public.assets,public.maintenance_locations,
  public.orders,public.parts,public.participants,public.order_parts,
  public.approvals,public.participant_scores,public.participant_head_scores,
  public.completed_scores,public.pm_change_requests,public.request_claims,
@@ -407,7 +415,7 @@ docker exec -i FanipakDB psql -X -v ON_ERROR_STOP=1 -U admin -d pak_maintenance 
 docker exec FanipakDB psql -X -v ON_ERROR_STOP=1 -U admin -d pak_maintenance -c 'SELECT version FROM public.schema_version;'
 ```
 
-Expect exactly one row **10**. Then follow the 10-to-11 and 11-to-12 steps in section 3.
+Expect exactly one row **10**. Then follow the migration sequence in section 3.
 Each versioned step is a separate guarded transaction. Inspect the committed
 marker after a failure; never assume that the earlier browser label identifies
 the current database version.
