@@ -113,7 +113,7 @@ class HttpFrameworkTests(unittest.IsolatedAsyncioTestCase):
         health = await self.client.get("/api/health")
         self.assertEqual(health.status_code, 200)
         self.assertEqual(health.json()["apiVersion"], 8)
-        self.assertEqual(health.json()["schemaVersion"], 12)
+        self.assertEqual(health.json()["schemaVersion"], 13)
         self.assertEqual(health.json()["databaseProvider"], "postgresql")
         self.assertGreaterEqual(health.json()["databaseVersionNum"], 170000)
         self.assertEqual(health.json()["databaseVersion"], self.services.db.server_version)

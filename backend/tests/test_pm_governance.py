@@ -224,6 +224,121 @@ class PmGovernanceTests(unittest.TestCase):
         self.assertNotIn("items", summary)
         self.assertEqual(summary["summary"], full["summary"])
 
+    def test_setup_count_moves_only_after_the_head_confirms_a_complete_plan(self):
+        candidate = self.published()
+        verified = self.pm.create_template(self.users["head"], self.design(title="بازدید برگهٔ تطبیق‌یافته"))
+        fields = dict(reason="تعیین برنامهٔ بازدید", assetId="a", supervisorId="sm", startDate="2026-09-23",
+                      slots=[dict(month=7, week=1)], active=False, mappingConfirmed=False)
+        plan_url = "/api/pm/plans/" + candidate["planId"]
+        with self.db.transaction() as connection:
+            connection.execute("UPDATE pm_templates SET mapping_status='verified', body=:body WHERE id=:id",
+                               dict(id=verified["id"], body=dumps(dict(verified, origin="original", assetMemberCodes=["A-1"]))))
+            connection.execute("UPDATE pm_templates SET body=:body WHERE id=:id", dict(
+                id=candidate["id"], body=dumps(dict(candidate, origin="original", issues=["source-review"]))))
+        self.request("PUT", "/api/pm/plans/" + verified["planId"], "head", dict(fields, version=1))
+
+        def check_setup(needs_review, ready):
+            full = self.request("GET", "/api/pm/setup", "head").payload
+            light = self.request("GET", "/api/pm/setup", "head", query={"summary": "true"}).payload
+            self.assertEqual(light["summary"], full["summary"])
+            self.assertEqual((full["summary"]["needsReview"], full["summary"]["ready"]), (needs_review, ready))
+            self.assertEqual((full["summary"]["active"], full["summary"]["issued"]), (0, 0))
+            items = {item["planId"]: item for item in full["items"]}
+            self.assertTrue(items[verified["planId"]]["ready"])
+            self.assertFalse(items[verified["planId"]]["mappingConfirmed"])
+            return items[candidate["planId"]]
+
+        self.assertFalse(check_setup(1, 1)["ready"])
+        draft = self.request("PUT", plan_url, "head", dict(fields, version=1)).payload
+        self.assertFalse(draft["mappingConfirmed"])
+        self.assertTrue(check_setup(1, 1)["blockedReasons"])
+
+        without_supervisor = dict(fields, version=draft["version"], supervisorId=None, mappingConfirmed=True)
+        incomplete = self.request("PUT", plan_url, "head", without_supervisor).payload
+        self.assertFalse(check_setup(1, 1)["ready"])
+
+        confirmed = self.request("PUT", plan_url, "head", dict(fields, version=incomplete["version"],
+                                                               mappingConfirmed=True)).payload
+        self.assertTrue(confirmed["mappingConfirmed"])
+        item = check_setup(0, 2)
+        self.assertTrue(item["ready"])
+        self.assertFalse(item["active"])
+        self.assertEqual(item["blockedReasons"], [])
+
+    def test_setup_meter_original_requires_explicit_calendar_recurrence(self):
+        candidate = self.published()
+        plan_url = "/api/pm/plans/" + candidate["planId"]
+        with self.db.transaction() as connection:
+            template = dict(candidate, origin="original", calendarEligible=False,
+                            originalPeriodDeclarations=[dict(text="۴۰۰ ساعت / ماهانه")])
+            connection.execute("UPDATE pm_templates SET body=:body WHERE id=:id",
+                               dict(id=candidate["id"], body=dumps(template)))
+        plan = dict(version=1, reason="تعیین مبنای بازدید", assetId="a", supervisorId="sm", startDate="2026-09-23",
+                    slots=[dict(month=7, week=1)], active=False, mappingConfirmed=True)
+        self.assertIs(self.request("GET", plan_url, "head").payload["calendarEligible"], False)
+        annual = self.request("PUT", plan_url, "head", plan).payload
+        self.assertEqual(self.request("GET", "/api/pm/setup", "head").payload["summary"]["needsReview"], 1)
+        self.assert_status(409, lambda: self.request("PUT", plan_url, "head",
+                                                    dict(plan, version=annual["version"], active=True)))
+
+        recurrence = dict(mode="source-period", unit="month", interval=1, anchorYear=1405, anchorMonth=7, week=1,
+                          meterPolicy="meter-only")
+        meter = self.request("PUT", plan_url, "head", dict(plan, version=annual["version"], recurrence=recurrence)).payload
+        self.assertEqual(self.request("GET", "/api/pm/setup", "head").payload["summary"]["needsReview"], 1)
+        self.assert_status(409, lambda: self.request("PUT", plan_url, "head",
+                                                    dict(plan, version=meter["version"], recurrence=recurrence, active=True)))
+        with self.db.transaction() as connection:
+            invalid = dict(meter, recurrence=dict(recurrence, interval=0))
+            connection.execute("UPDATE pm_weekly_plans SET body=:body WHERE id=:id",
+                               dict(id=candidate["planId"], body=dumps(invalid)))
+        invalid_item = self.request("GET", "/api/pm/setup", "head").payload["items"][0]
+        self.assertFalse(invalid_item["ready"])
+        self.assertTrue(invalid_item["blockedReasons"])
+
+        calendar = dict(recurrence, meterPolicy="calendar-only")
+        self.request("PUT", plan_url, "head", dict(plan, version=meter["version"], recurrence=calendar))
+        item = self.request("GET", "/api/pm/setup", "head").payload["items"][0]
+        self.assertTrue(item["ready"])
+        self.assertFalse(item["active"])
+
+    def test_setup_checked_group_requires_every_declared_asset(self):
+        candidate = self.published()
+        with self.db.transaction() as connection:
+            template = dict(candidate, origin="original", formKind="grouped-inspection", assetMemberCodes=["A-1", "A-2"])
+            connection.execute("UPDATE pm_templates SET body=:body WHERE id=:id",
+                               dict(id=candidate["id"], body=dumps(template)))
+        self.request("PUT", "/api/pm/plans/" + candidate["planId"], "head",
+                     dict(version=1, reason="تطبیق گروه تجهیزات", assetId="a", supervisorId="sm", startDate="2026-09-23",
+                          slots=[dict(month=7, week=1)], active=False, mappingConfirmed=True))
+        self.assertEqual(self.request("GET", "/api/pm/setup", "head").payload["summary"]["needsReview"], 1)
+        with self.db.transaction() as connection:
+            connection.execute("INSERT INTO assets(id,code,name,hall,line,body) VALUES('b','A-2','پمپ دوم','فرایند','','{}')")
+        self.assertEqual(self.request("GET", "/api/pm/setup", "head").payload["summary"]["needsReview"], 0)
+
+    def test_setup_resolves_a_group_reference_outside_the_roster(self):
+        candidate = self.published()
+        plan_url = "/api/pm/plans/" + candidate["planId"]
+        with self.db.transaction() as connection:
+            template = dict(candidate, title="بازدید مخازن", origin="original", formKind="grouped-inspection",
+                            originalCodeDeclarations=[dict(kind="group-member-row", value="A-1")])
+            connection.execute("UPDATE pm_templates SET body=:body WHERE id=:id",
+                               dict(id=candidate["id"], body=dumps(template)))
+            connection.execute("INSERT INTO assets(id,code,name,hall,line,body) VALUES"
+                               "('outside','X-1','تجهیز مستقل','فرایند','','{}')")
+        fields = dict(version=1, reason="تطبیق گروه تجهیزات", assetId="outside", supervisorId="sm",
+                      startDate="2026-09-23", slots=[dict(month=7, week=1)], active=False, mappingConfirmed=True)
+        self.request("PUT", plan_url, "head", fields)
+        group_detail = self.request("GET", plan_url, "head").payload
+        self.assertEqual(group_detail["assetId"], "outside")
+        self.assertEqual(group_detail["memberCodes"], ["A-1"])
+        self.assertEqual(group_detail["members"][0]["assetId"], "a")
+        self.assertEqual(self.request("GET", "/api/pm/setup", "head").payload["summary"]["needsReview"], 1)
+
+        self.request("PUT", plan_url, "head", dict(fields, version=group_detail["version"], assetId=None))
+        self.assertEqual(self.request("GET", plan_url, "head").payload["assetId"], "a")
+        setup = self.request("GET", "/api/pm/setup", "head").payload
+        self.assertEqual(setup["summary"]["needsReview"], 0, setup["items"][0]["blockedReasons"])
+
     def test_activation_date_suggestion_tracks_tehran_clock_without_changing_stored_schedule(self):
         self.published()
         with self.db.connect() as c:

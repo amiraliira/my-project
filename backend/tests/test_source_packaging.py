@@ -57,7 +57,8 @@ class PublicSourcePackagingTests(unittest.TestCase):
 
     def test_current_release_runtime_and_client_contract_is_accepted(self):
         release = packaging.release_metadata(BACKEND.parent)
-        self.assertEqual(release['coreSchemaVersion'], 12)
+        self.assertEqual(release['coreSchemaVersion'], 13)
+        self.assertIn('maintenance-locations-v1', release['requiredCapabilities'])
         self.assertIn('work-categories-v1', release['requiredCapabilities'])
         self.assertIn('activity-reporting-v1', release['requiredCapabilities'])
         self.assertIn('pm-responsibility-cross-team', release['requiredCapabilities'])

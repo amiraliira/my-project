@@ -92,6 +92,46 @@ class MasterDataTests(unittest.TestCase):
     def test_catalog_service_is_same_contract_class(self):
         self.assertIs(CatalogService, MasterDataService)
 
+    def test_offsite_location_equipment_archive_and_preexisting_report_location(self):
+        from pak_maintenance.work_service import WorkService
+
+        technician = self.people["tech-m"]
+        work = WorkService(self.db)
+        name = "کارگاه بیرونی / انبار"
+        area = self.service.save_location(self.head, {"name": name, "scope": "offsite"}, creating=True)
+        self.assertIn(area, self.service.bootstrap(technician, "paged")["locationAreas"])
+        self.assertIn(name, self.service.bootstrap(technician, "paged")["locations"])
+        self.assert_api(403, lambda: self.service.save_location(technician, {"name": "unapproved", "scope": "onsite"}, creating=True))
+        base = dict(title="Synthetic site visit", description="Location fixture", workDate="2026-01-20",
+                    startTime="08:00", endTime="09:00", participants=[dict(personId=technician.id, minutes=60)])
+        for kind in ("GENERAL", "PROJECT"):
+            result = work.save(technician, dict(base, type=kind, hall=name))
+            self.assertEqual((result["type"], result["hall"], result["workTarget"]), (kind, name, "location"))
+        self.assertNotIn(name, [row["hall"] for row in self.service.bootstrap(technician, "paged")["assetLines"]])
+
+        asset = self.service.save_asset(self.head, self.asset_body(hall=name, line=""))
+        repair = work.save(technician, dict(base, type="CM", assetId=asset["id"]))
+        self.assertEqual(repair["hall"], name)
+        payload = dict(previousName=name, name=name, scope="offsite", version=area["version"], active=False)
+        self.assert_api(409, lambda: self.service.save_location(self.head, payload, creating=False))
+        moved = self.service.save_asset(self.head, self.asset_body(hall="Process", version=asset["version"]), asset["id"])
+        updated = work.save(technician, dict(base, type="CM", assetId=asset["id"], version=repair["version"]), repair["id"])
+        self.assertEqual((updated["hall"], updated["line"]), (name, ""))
+        self.assertEqual(work.list_page(technician, hall=name)["total"], 3)
+        inactive = self.service.set_asset_status(self.head, {"active": False, "version": moved["version"]}, asset["id"])
+        self.assertFalse(inactive["active"])
+        self.assertEqual(self.service.catalog(self.head, "assets", {"active": "false"})["total"], 1)
+        self.assert_api(400, lambda: work.save(technician, dict(base, type="CM", assetId=asset["id"])))
+        archived = self.service.save_location(self.head, payload, creating=False)
+        self.assertFalse(archived["active"])
+        self.assertNotIn(name, self.service.bootstrap(technician, "paged")["locations"])
+        self.assert_api(400, lambda: work.save(technician, dict(base, type="GENERAL", hall=name)))
+        self.assertEqual(work.list_page(technician, hall=name)["total"], 3)
+        restored = self.service.save_location(self.head, dict(payload, version=archived["version"], active=True), creating=False)
+        self.assertTrue(restored["active"])
+        restored_asset = self.service.set_asset_status(self.head, {"active": True, "version": inactive["version"]}, asset["id"])
+        self.assertTrue(restored_asset["active"])
+
     def test_paged_bootstrap_is_small_and_technician_fields_are_private(self):
         result = self.service.bootstrap(self.people["tech-m"], "paged")
         self.assertEqual(result["assets"], [])

@@ -125,7 +125,11 @@ class WorkCategoryMigrationPostgresqlTests(unittest.TestCase):
             connection.execute("INSERT INTO oee_lines VALUES('line','QA-L1','Synthetic line','pump',1,1,'{}')")
             connection.execute("INSERT INTO oee_sheets VALUES('sheet','line','2026-01-20','morning',1,'final',480,960,'{\"retained\":true}','{}','synthetic','tech','2026-01-20')")
             connection.execute("INSERT INTO oee_sheet_revisions VALUES('sheet',1,'{\"retained\":true}','tech','2026-01-20')")
-        self.project = self.work.save(TECHNICIAN, report('PROJECT', assetId='pump'), request_key='legacy-project')
+            connection.execute(
+                "INSERT INTO orders(id,number,version,workflow_revision,type,status,asset_id,created_by,"
+                "work_date,body,created_at,updated_at,title) VALUES('legacy-project','PROJECT-QA',1,1,"
+                "'PROJECT','draft','pump','tech','2026-01-20','{}','2026-01-20','2026-01-20','Existing project')"
+            )
 
     def snapshot(self):
         with self.owner.transaction(write=False) as connection:
@@ -140,10 +144,20 @@ class WorkCategoryMigrationPostgresqlTests(unittest.TestCase):
         self.assertEqual((result['schemaVersion'], result['alreadyApplied']), (12, False))
         self.assertTrue(result['optionalOeePreserved'])
         self.assertEqual(self.snapshot(), before)
-        self.runtime.verify_schema()
+        with self.runtime.transaction(write=False) as connection:
+            self.runtime._verify_schema_connection(connection, expected_version=12)
         self.assertTrue(upgrade_postgresql_v11(self.owner, runtime_user=self.config.user)['alreadyApplied'])
         self.assertEqual(self.snapshot(), before)
-        self.assertEqual(self.work.get(TECHNICIAN, self.project['id'])['type'], 'PROJECT')
+        with self.owner.transaction() as connection:
+            connection.execute("SELECT set_config('pak.runtime_user',:role,true)", {"role": self.config.user})
+            sql = (ROOT / 'schema' / 'postgresql-upgrade-12-to-13.sql').read_text(encoding='utf-8-sig')
+            connection.raw.execute(sql)
+            connection.raw.execute(sql)
+            self.assertEqual(connection.scalar("SELECT COUNT(*) FROM oee_sheets WHERE id='sheet'"), 1)
+            self.assertEqual(connection.scalar("SELECT scope FROM maintenance_locations WHERE name='QA hall'"), 'onsite')
+        self.runtime.verify_schema()
+        legacy = self.work.get(TECHNICIAN, 'legacy-project')
+        self.assertEqual((legacy['type'], legacy['hall'], legacy['line']), ('PROJECT', 'QA hall', 'QA line'))
 
         together = Barrier(2, timeout=10)
         def save(technician):
@@ -162,6 +176,7 @@ class WorkCategoryMigrationPostgresqlTests(unittest.TestCase):
         with self.owner.transaction() as connection:
             connection.execute('UPDATE schema_version SET version=12')
         with self.assertRaisesRegex(SchemaMismatchError, 'work-type constraint'):
-            self.runtime.verify_schema()
+            with self.runtime.transaction(write=False) as connection:
+                self.runtime._verify_schema_connection(connection, expected_version=12)
         with self.assertRaisesRegex(SchemaMismatchError, 'work-type constraint'):
             preflight_postgresql_v11(self.owner, runtime_user=self.config.user)

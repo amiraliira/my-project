@@ -125,6 +125,8 @@ class PostgreSQLAcceptance(unittest.TestCase):
             c.execute(f'GRANT USAGE ON SCHEMA public TO "{runtime}"')
             c.execute(f'GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO "{runtime}"')
             c.execute(f'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO "{runtime}"')
+            c.execute("SELECT set_config('pak.runtime_user',:role,true)", {"role": runtime})
+            c.raw.execute((ROOT / "schema" / "postgresql-upgrade-12-to-13.sql").read_text(encoding="utf-8-sig"))
         cls._initialized = True
         cls.owner.verify_schema(runtime_role=False)
         cls.db.verify_schema()
@@ -145,8 +147,8 @@ class PostgreSQLAcceptance(unittest.TestCase):
         if not self._initialized:
             raise RuntimeError("QA fixture was not initialized by this test class.")
         with self.owner.transaction() as c:
-            c.execute("TRUNCATE TABLE " + ",".join(spec.name for spec in TABLES) + ",participant_grading_policies,pm_responsibility_transfers")
-            c.execute("INSERT INTO schema_version(version) VALUES(12)")
+            c.execute("TRUNCATE TABLE " + ",".join(spec.name for spec in TABLES) + ",participant_grading_policies,pm_responsibility_transfers,maintenance_locations")
+            c.execute("INSERT INTO schema_version(version) VALUES(13)")
 
     def setUp(self):
         self.clear_fixture()

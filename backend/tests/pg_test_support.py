@@ -119,6 +119,8 @@ def fresh_database(testcase, *, prefix="app", initialize=True):
             c.execute(f'GRANT USAGE ON SCHEMA public TO "{runtime.user}"')
             c.execute(f'GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO "{runtime.user}"')
             c.execute(f'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO "{runtime.user}"')
+            c.execute("SELECT set_config('pak.runtime_user',:role,true)", {"role": runtime.user})
+            c.raw.execute((ROOT / "schema" / "postgresql-upgrade-12-to-13.sql").read_text(encoding="utf-8-sig"))
         owner_db.verify_schema(runtime_role=False)
         Database(config).verify_schema()
     return config, owner_db

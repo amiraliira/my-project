@@ -24,7 +24,7 @@ class MetadataConnection:
         self.columns = deepcopy(tool.OEE_COLUMNS)
         self.guards = set(tool.OEE_GUARDS)
         self.rights = deepcopy(tool.OEE_RIGHTS)
-        self.core_markers = [12]
+        self.core_markers = [13]
         self.oee_markers = [1]
         self.role = dict(rolsuper=False,rolcreatedb=False,rolcreaterole=False,rolreplication=False,rolbypassrls=False)
         self.schema_create = False
@@ -80,7 +80,7 @@ class MetadataDatabase:
                                       database='synthetic_test',user='synthetic_runtime',
                                       password='SyntheticMustNeverBePrinted')
         self.server_version = '18.6'
-        self.schema_version = 12
+        self.schema_version = 13
         self.connection = MetadataConnection()
         self.core_error = None
         self.read_only_calls = 0
@@ -153,7 +153,7 @@ class DatabaseDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report['oee']['missingColumns'],{'oee_sheets':['facts']})
 
     def test_core_version_mismatch_has_priority_over_optional_module(self):
-        self.db.connection.core_markers = [12]
+        self.db.connection.core_markers = [99]
         self.db.core_error = SchemaMismatchError('Synthetic schema error')
         report = tool.diagnose(self.db)
         self.assertEqual(report['status'],'core-invalid')
@@ -167,7 +167,7 @@ class DatabaseDiagnosticsTests(unittest.TestCase):
     def test_core_full_verification_is_not_replaced_by_a_marker(self):
         self.db.core_error = SchemaMismatchError('Synthetic missing core evidence')
         report = tool.diagnose(self.db)
-        self.assertEqual(report['coreMarkers'],[12])
+        self.assertEqual(report['coreMarkers'],[13])
         self.assertEqual(report['status'],'core-invalid')
 
     def test_previous_core10_reports_upgrade_without_claiming_oee_is_disabled(self):
@@ -175,7 +175,7 @@ class DatabaseDiagnosticsTests(unittest.TestCase):
         self.db.core_error = SchemaMismatchError('Synthetic previous core version')
         report = tool.diagnose(self.db)
         self.assertEqual(report['status'],'core-upgrade-required')
-        self.assertEqual(report['requiredCoreSchema'],12)
+        self.assertEqual(report['requiredCoreSchema'],13)
         self.assertEqual(report['coreMarkers'],[10])
         self.assertEqual(report['oee']['versionMarkers'],[1])
         self.assertEqual(report['oee']['status'],'ready')
@@ -237,12 +237,12 @@ class NativeDatabaseDiagnosticsTests(unittest.TestCase):
         report = self.diagnosis_does_not_change_data()
         self.assertEqual(report['status'], 'oee-missing')
         self.assertTrue(report['coreVerified'])
-        self.assertEqual(report['coreMarkers'], [12])
+        self.assertEqual(report['coreMarkers'], [13])
         self.assertEqual(report['oee']['presentTables'], [])
 
     def test_native_valid_module_is_ready_without_manufacturing_lines(self):
         enabled = self.enable()
-        self.assertEqual(enabled['coreSchemaVersion'], 12)
+        self.assertEqual(enabled['coreSchemaVersion'], 13)
         report = self.diagnosis_does_not_change_data()
         self.assertEqual(report['status'], 'ready')
         self.assertEqual(report['oee']['status'], 'ready')
@@ -300,7 +300,7 @@ class NativeDatabaseDiagnosticsTests(unittest.TestCase):
         report = tool.diagnose(Database(config))
         self.assertEqual(report['status'], 'core-upgrade-required')
         self.assertEqual(report['coreMarkers'], [10])
-        self.assertEqual(report['requiredCoreSchema'], 12)
+        self.assertEqual(report['requiredCoreSchema'], 13)
         self.assertEqual(report['oee']['status'], 'ready')
         self.assertEqual(report['oee']['versionMarkers'], [1])
         with owner.transaction(write=False) as connection:
