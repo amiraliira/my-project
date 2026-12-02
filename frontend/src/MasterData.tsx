@@ -1,23 +1,187 @@
 import { passwordMaxLength, passwordMinLength, passwordPolicyError, validNewPassword } from './passwordPolicy';
 import { useCallback, useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 import { CatalogSelect, ServerTable, emptyPage } from './Catalog';
+import { LocationOptions } from './LocationOptions';
 import { post, put } from './api';
-import type { Asset, Consumption, PageResult, Part, Plan, User } from './types';
+import type { Asset, Consumption, LocationArea, PageResult, Part, Plan, User } from './types';
 import type { PageProps } from './Orders';
 import { AssetHistory, OrderDetail } from './Orders';
 import { PartsImport } from './PartsImport';
-import { Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, SearchInput, dateFa, errorText, num, roles, todayIso, useDebounce, useResource } from './ui';
+import { DataTable, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, SearchInput, dateFa, errorText, num, roles, todayIso, useDebounce, useResource } from './ui';
 
 function permitted(role: string) { return ['admin', 'head', 'manager', 'planner'].includes(role); }
 
 export function Assets(context: PageProps) {
- const [q, setQ] = useState(''), [hall, setHall] = useState(''), [edit, setEdit] = useState<Asset | 'new' | null>(null), [history, setHistory] = useState(''); const search = useDebounce(q); const close = useCallback(() => setEdit(null), []), closeHistory = useCallback(() => setHistory(''), []);
- const [page, setPage] = useState(1); useEffect(() => { setPage(1); }, [search, hall]); const { data: result, loading, error, reload } = useResource<PageResult<Asset>>('/catalog/assets?' + new URLSearchParams({ q: search, ...(hall ? { hall } : {}), page: String(page), pageSize: '25' }), emptyPage());
- return <><PageHeader title="تجهیزات و شناسنامه" subtitle="مرجع یکپارچه تجهیزات؛ سابقه تعمیرات و توقف تولید هر دستگاه">{permitted(context.user.role) && <button className="button primary" onClick={() => setEdit('new')}><Icon name="plus"/>تجهیز جدید</button>}</PageHeader><div className="panel"><div className="toolbar"><SearchInput value={q} onChange={setQ} placeholder="جستجوی کد، نام یا خط…"/><select value={hall} onChange={e => setHall(e.target.value)} aria-label="سالن"><option value="">همه سالن‌ها</option>{context.boot.locations.map(l => <option key={l}>{l}</option>)}</select><span className="toolbar-note">{num(context.boot.catalogCounts?.assets, 0)} تجهیز در مرجع</span></div><ErrorBox text={error} retry={reload}/>{loading ? <Loading/> : <ServerTable result={result} changePage={setPage} rowKey={a => a.id} onRow={a => setHistory(a.id)} empty={<Empty title="تجهیزی پیدا نشد" detail="جستجو یا فیلتر سالن را تغییر دهید." icon="assets"/>} columns={[{ title: 'کد / نام تجهیز', cell: a => <><b>{a.name}</b><small className="muted mono">{a.code}</small></> }, { title: 'سالن / خط', cell: a => <>{a.hall}<small className="muted">{a.line || 'خط ثبت نشده'}</small></> }, { title: 'سازنده / مدل', cell: a => <>{a.manufacturer || '—'}<small className="muted">{a.model || '—'}</small></> }, { title: 'شماره سریال', cell: a => <span className="mono">{a.serial || '—'}</span> }, { title: 'اهمیت', cell: a => ({ normal: 'تعیین نشده', low: 'کم', medium: 'متوسط', high: 'زیاد', critical: 'بحرانی' }[a.criticality || ''] || a.criticality || 'ثبت نشده') }, { title: 'عملیات', cell: a => <div className="button-row"><button className="button ghost small" onClick={() => setHistory(a.id)}>سابقه</button>{permitted(context.user.role) && <button className="button ghost small" onClick={() => setEdit(a)}>ویرایش</button>}</div> }]}/>}</div>{edit && <AssetEditor context={context} existing={edit === 'new' ? undefined : edit} close={close} saved={reload}/>} {history && <AssetHistory assetId={history} close={closeHistory}/>}</>;
+ const canManage = permitted(context.user.role);
+ const [view, setView] = useState<'equipment' | 'locations'>('equipment');
+ const [archived, setArchived] = useState(false);
+ const [q, setQ] = useState(''), [hall, setHall] = useState('');
+ const [edit, setEdit] = useState<{ asset?: Asset; hall?: string } | null>(null);
+ const [assetStatus, setAssetStatus] = useState<Asset | null>(null);
+ const [locationEditor, setLocationEditor] = useState<LocationArea | 'new' | null>(null);
+ const [history, setHistory] = useState('');
+ const search = useDebounce(q);
+ const [page, setPage] = useState(1);
+ useEffect(() => { setPage(1); }, [search, hall, archived]);
+ const equipmentQuery = new URLSearchParams({ q: search, physicalOnly: 'true', ...(hall ? { hall } : {}), active: String(!archived), page: String(page), pageSize: '25' });
+ const equipment = useResource<PageResult<Asset>>('/catalog/assets?' + equipmentQuery, emptyPage(), 0, view === 'equipment');
+ const locations = useResource<{ items: LocationArea[] }>('/locations', { items: [] }, 0, canManage && view === 'locations');
+ const closeEdit = useCallback(() => setEdit(null), []), closeStatus = useCallback(() => setAssetStatus(null), []);
+ const closeLocation = useCallback(() => setLocationEditor(null), []), closeHistory = useCallback(() => setHistory(''), []);
+ const [showArchivedLocations, setShowArchivedLocations] = useState(false);
+ const visibleLocations = locations.data.items.filter(location => showArchivedLocations || location.active);
+ const knownAreas = context.boot.locationAreas || [];
+ const equipmentAreas = archived
+  ? { locations: [...new Set([...context.boot.locations, ...knownAreas.map(area => area.name)])], locationAreas: knownAreas }
+  : context.boot;
+ const reload = async () => {
+  equipment.reload();
+  locations.reload();
+  try { await context.refresh(); } catch { /* The individual list can still be refreshed. */ }
+ };
+ return <>
+  <PageHeader title="تجهیزات و شناسنامه" subtitle="محل‌ها، تجهیزات و سوابق تعمیرات">
+   {canManage && (view === 'locations'
+    ? <button className="button primary" onClick={() => setLocationEditor('new')}><Icon name="plus"/>محل جدید</button>
+    : <button className="button primary" onClick={() => setEdit({ hall: !archived ? hall : undefined })}><Icon name="plus"/>تجهیز جدید</button>)}
+  </PageHeader>
+  {canManage && <div className="button-row" aria-label="مدیریت تجهیزات و محل‌ها">
+   <button type="button" className={'button ' + (view === 'equipment' ? 'primary' : 'secondary')} aria-pressed={view === 'equipment'} onClick={() => setView('equipment')}>تجهیزات</button>
+   <button type="button" className={'button ' + (view === 'locations' ? 'primary' : 'secondary')} aria-pressed={view === 'locations'} onClick={() => setView('locations')}>مدیریت محل‌ها</button>
+  </div>}
+  {view === 'equipment' ? <div className="panel">
+   <div className="toolbar">
+    <SearchInput value={q} onChange={setQ} placeholder="جستجوی کد، نام یا خط…"/>
+    <select value={hall} onChange={event => setHall(event.target.value)} aria-label="محل">
+     <LocationOptions boot={equipmentAreas} selected={hall} placeholder="همهٔ محل‌ها"/>
+    </select>
+    {canManage && <label className="checkbox"><input type="checkbox" checked={archived} onChange={event => { setArchived(event.target.checked); setHall(''); }}/>تجهیزات بایگانی‌شده</label>}
+    {!equipment.loading && <span className="toolbar-note">{num(equipment.data.total, 0)} تجهیز در فهرست</span>}
+   </div>
+   <ErrorBox text={equipment.error} retry={equipment.reload}/>
+   {equipment.loading ? <Loading/> : <ServerTable result={equipment.data} changePage={setPage} rowKey={asset => asset.id} onRow={asset => setHistory(asset.id)}
+    empty={<Empty title="تجهیزی پیدا نشد" detail="جستجو یا فیلتر محل را تغییر دهید." icon="assets"/>}
+    columns={[
+     { title: 'کد / نام تجهیز', cell: asset => <><b>{asset.name}</b><small className="muted mono">{asset.code}</small></> },
+     { title: 'محل / خط', cell: asset => <>{asset.hall}<small className="muted">{asset.line || 'بدون خط'}</small></> },
+     { title: 'سازنده / مدل', cell: asset => <>{asset.manufacturer || '—'}<small className="muted">{asset.model || '—'}</small></> },
+     { title: 'شماره سریال', cell: asset => <span className="mono">{asset.serial || '—'}</span> },
+     { title: 'اهمیت', cell: asset => ({ normal: 'تعیین نشده', low: 'کم', medium: 'متوسط', high: 'زیاد', critical: 'بحرانی' }[asset.criticality || ''] || asset.criticality || 'ثبت نشده') },
+     { title: 'عملیات', cell: asset => <div className="button-row">
+      <button className="button ghost small" onClick={() => setHistory(asset.id)}>سابقه</button>
+      {canManage && !archived && <button className="button ghost small" onClick={() => setEdit({ asset })}>ویرایش</button>}
+      {canManage && asset.version !== undefined && <button className="button ghost small" onClick={() => setAssetStatus(asset)}>{archived ? 'بازگردانی' : 'بایگانی'}</button>}
+     </div> }
+    ]}/>}
+  </div> : <div className="panel">
+   <div className="toolbar">
+    <label className="checkbox"><input type="checkbox" checked={showArchivedLocations} onChange={event => setShowArchivedLocations(event.target.checked)}/>نمایش محل‌های بایگانی‌شده</label>
+   </div>
+   <ErrorBox text={locations.error} retry={locations.reload}/>
+   {locations.loading ? <Loading/> : <DataTable data={visibleLocations} rowKey={location => location.name}
+    empty={<Empty title="محلی ثبت نشده است" detail="برای ثبت اولین محل، «محل جدید» را انتخاب کنید." icon="assets"/>}
+    columns={[
+     { title: 'نام محل', cell: location => <b>{location.name}</b> },
+     { title: 'محدوده', cell: location => location.scope === 'offsite' ? 'خارج شرکت' : 'داخل شرکت' },
+     { title: 'وضعیت', cell: location => location.active ? 'فعال' : 'بایگانی‌شده' },
+     { title: 'عملیات', cell: location => <div className="button-row">
+      <button className="button ghost small" onClick={() => setLocationEditor(location)}>ویرایش و وضعیت</button>
+      {location.active && <button className="button secondary small" onClick={() => setEdit({ hall: location.name })}><Icon name="plus" size={15}/>افزودن تجهیز</button>}
+     </div> }
+    ]}/>}
+  </div>}
+  {edit && <AssetEditor context={context} existing={edit.asset} initialHall={edit.hall} close={closeEdit} saved={reload}/>}
+  {assetStatus && <AssetStatusDialog asset={assetStatus} restore={archived} close={closeStatus} saved={reload}/>}
+  {locationEditor && <LocationEditor existing={locationEditor === 'new' ? undefined : locationEditor} close={closeLocation} saved={reload}/>}
+  {history && <AssetHistory assetId={history} close={closeHistory}/>}
+ </>;
 }
-function AssetEditor({ context, existing, close, saved }: { context: PageProps; existing?: Asset; close: () => void; saved: () => void }) {
- const [form, set] = useState({ code: existing?.code || '', name: existing?.name || '', hall: existing?.hall || '', line: existing?.line || '', manufacturer: existing?.manufacturer || '', model: existing?.model || '', serial: existing?.serial || '', criticality: existing?.criticality || '' }), [busy, setBusy] = useState(false), [error, setError] = useState('');
- return <Modal title={existing ? 'ویرایش تجهیز' : 'افزودن تجهیز'} close={close} locked={busy}><form onSubmit={async e => { e.preventDefault(); if (busy) return; setBusy(true); setError(''); try { if (existing) await put('/assets/' + existing.id, { ...form, version: existing.version }); else await post('/assets', form); await context.refresh().catch(() => {}); saved(); context.notify('اطلاعات تجهیز ذخیره شد.'); close(); } catch (x) { setError(errorText(x)); } finally { setBusy(false); } }}><div className="modal-body"><ErrorBox text={error}/><div className="form-grid">{([['code', 'کد تجهیز *'], ['name', 'نام تجهیز *'], ['hall', 'سالن *'], ['line', 'خط'], ['manufacturer', 'سازنده'], ['model', 'مدل'], ['serial', 'شماره سریال']] as const).map(([key, label]) => <Field key={key} label={label}><input value={form[key]} required={['code', 'name', 'hall'].includes(key)} onChange={e => set({ ...form, [key]: e.target.value })} list={key === 'hall' ? 'hall-options' : undefined}/></Field>)}<Field label="اهمیت تجهیز"><select value={form.criticality} onChange={e => set({ ...form, criticality: e.target.value })}><option value="">نامشخص</option><option value="normal">تعیین نشده</option><option value="low">کم</option><option value="medium">متوسط</option><option value="high">زیاد</option><option value="critical">بحرانی</option></select></Field><datalist id="hall-options">{context.boot.locations.map(x => <option key={x} value={x}/>)}</datalist></div></div><div className="modal-footer"><button type="button" className="button ghost" onClick={close} disabled={busy}>انصراف</button><button className="button primary" disabled={busy}>{busy ? 'ذخیره…' : 'ذخیره تجهیز'}</button></div></form></Modal>;
+
+function LocationEditor({ existing, close, saved }: { existing?: LocationArea; close: () => void; saved: () => Promise<void> }) {
+ const [name, setName] = useState(existing?.name || '');
+ const [scope, setScope] = useState<LocationArea['scope']>(existing?.scope || 'onsite');
+ const [active, setActive] = useState(existing?.active ?? true);
+ const [busy, setBusy] = useState(false), [error, setError] = useState('');
+ async function submit(event: FormEvent) {
+  event.preventDefault();
+  if (busy) return;
+  setBusy(true); setError('');
+  try {
+   if (existing) await put('/locations', { previousName: existing.name, name: name.trim(), scope, active, version: existing.version });
+   else await post('/locations', { name: name.trim(), scope });
+   await saved(); close();
+  } catch (problem) { setError(errorText(problem)); }
+  finally { setBusy(false); }
+ }
+ return <Modal title={existing ? 'ویرایش محل' : 'افزودن محل'} close={close} locked={busy}>
+  <form onSubmit={submit}>
+   <div className="modal-body">
+    <ErrorBox text={error}/>
+    <div className="form-grid">
+     <Field label="نام محل"><input required maxLength={100} value={name} onChange={event => setName(event.target.value)}/></Field>
+     <Field label="محدوده"><select value={scope} onChange={event => setScope(event.target.value === 'offsite' ? 'offsite' : 'onsite')}><option value="onsite">داخل شرکت</option><option value="offsite">خارج شرکت</option></select></Field>
+     {existing && <Field label="وضعیت"><select value={active ? 'active' : 'archived'} onChange={event => setActive(event.target.value === 'active')}><option value="active">فعال</option><option value="archived">بایگانی‌شده</option></select></Field>}
+    </div>
+    {existing && !active && <p className="info-note">محل از فهرست ثبت جدید کنار می‌رود. سوابق قبلی همراه نام محل قابل مشاهده می‌ماند.</p>}
+   </div>
+   <div className="modal-footer"><button type="button" className="button ghost" onClick={close} disabled={busy}>انصراف</button><button type="submit" className="button primary" disabled={busy || !name.trim()}>{busy ? 'در حال ذخیره…' : 'ذخیرهٔ محل'}</button></div>
+  </form>
+ </Modal>;
+}
+
+function AssetStatusDialog({ asset, restore, close, saved }: { asset: Asset; restore: boolean; close: () => void; saved: () => Promise<void> }) {
+ const [busy, setBusy] = useState(false), [error, setError] = useState('');
+ const label = restore ? 'بازگردانی تجهیز' : 'بایگانی تجهیز';
+ async function apply() {
+  if (busy) return;
+  setBusy(true); setError('');
+  try {
+   await put('/assets/' + encodeURIComponent(asset.id) + '/status', { active: restore, version: asset.version });
+   await saved(); close();
+  } catch (problem) { setError(errorText(problem)); }
+  finally { setBusy(false); }
+ }
+ return <Modal title={label} close={close} locked={busy}>
+  <div className="modal-body">
+   <ErrorBox text={error}/>
+   <p>{asset.code} · {asset.name}</p>
+   <p>{restore ? 'تجهیز دوباره در فهرست انتخاب‌های ثبت جدید قرار می‌گیرد.' : 'تجهیز از فهرست انتخاب‌های ثبت جدید کنار می‌رود و سوابق آن در دسترس می‌ماند.'}</p>
+  </div>
+  <div className="modal-footer"><button type="button" className="button ghost" onClick={close} disabled={busy}>انصراف</button><button type="button" className="button primary" onClick={() => void apply()} disabled={busy}>{busy ? 'در حال ذخیره…' : label}</button></div>
+ </Modal>;
+}
+
+function AssetEditor({ context, existing, initialHall, close, saved }: { context: PageProps; existing?: Asset; initialHall?: string; close: () => void; saved: () => Promise<void> }) {
+ const [form, set] = useState({ code: existing?.code || '', name: existing?.name || '', hall: existing?.hall || initialHall || '', line: existing?.line || '', manufacturer: existing?.manufacturer || '', model: existing?.model || '', serial: existing?.serial || '', criticality: existing?.criticality || '' });
+ const [busy, setBusy] = useState(false), [error, setError] = useState('');
+ async function submit(event: FormEvent) {
+  event.preventDefault();
+  if (busy) return;
+  setBusy(true); setError('');
+  try {
+   if (existing) await put('/assets/' + encodeURIComponent(existing.id), { ...form, version: existing.version });
+   else await post('/assets', form);
+   await saved(); context.notify('اطلاعات تجهیز ذخیره شد.'); close();
+  } catch (problem) { setError(errorText(problem)); }
+  finally { setBusy(false); }
+ }
+ const field = (key: 'code' | 'name' | 'line' | 'manufacturer' | 'model' | 'serial', label: string, required = false) =>
+  <Field label={label}><input value={form[key]} required={required} onChange={event => set({ ...form, [key]: event.target.value })}/></Field>;
+ return <Modal title={existing ? 'ویرایش تجهیز' : 'افزودن تجهیز'} close={close} locked={busy}>
+  <form onSubmit={submit}>
+   <div className="modal-body">
+    <ErrorBox text={error}/>
+    <div className="form-grid">
+     {field('code', 'کد تجهیز', true)}{field('name', 'نام تجهیز', true)}
+     <Field label="محل"><select value={form.hall} required onChange={event => set({ ...form, hall: event.target.value })}><LocationOptions boot={context.boot} selected={form.hall}/></select></Field>
+     {field('line', 'خط')}{field('manufacturer', 'سازنده')}{field('model', 'مدل')}{field('serial', 'شماره سریال')}
+     <Field label="اهمیت تجهیز"><select value={form.criticality} onChange={event => set({ ...form, criticality: event.target.value })}><option value="">نامشخص</option><option value="normal">تعیین نشده</option><option value="low">کم</option><option value="medium">متوسط</option><option value="high">زیاد</option><option value="critical">بحرانی</option></select></Field>
+    </div>
+   </div>
+   <div className="modal-footer"><button type="button" className="button ghost" onClick={close} disabled={busy}>انصراف</button><button className="button primary" disabled={busy}>{busy ? 'در حال ذخیره…' : 'ذخیرهٔ تجهیز'}</button></div>
+  </form>
+ </Modal>;
 }
 
 export function PartsConsumption(context: PageProps) {

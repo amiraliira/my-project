@@ -1,8 +1,9 @@
 export type Role = 'technician' | 'supervisor' | 'planner' | 'head' | 'manager' | 'admin';
 export interface User { id: string; code: string; name: string; role: Role; specialty: string; active?: boolean; version?: number; }
-export interface Asset { id: string; code: string; name: string; hall: string; line: string; manufacturer?: string; model?: string; serial?: string; criticality?: string; version?: number; }
+export interface Asset { id: string; code: string; name: string; hall: string; line: string; manufacturer?: string; model?: string; serial?: string; criticality?: string; active?: boolean; version?: number; }
 export interface Part { id: string; code: string; name: string; specification?: string; unit?: string; consumedQuantity: number | null; consumedReports?: number | null; unitCost?: number | null; version?: number; }
-export interface Bootstrap { assets: Asset[]; people: (Pick<User, 'id' | 'code' | 'name' | 'specialty'> & Partial<Pick<User, 'active' | 'role'>>)[]; parts: Part[]; locations: string[]; specialties: string[]; catalogPaging?: boolean; catalogCounts?: { assets: number; parts: number; people: number }; assetLines?: { hall: string; line: string }[]; }
+export interface LocationArea { name: string; scope: 'onsite' | 'offsite'; active: boolean; version: number; }
+export interface Bootstrap { assets: Asset[]; people: (Pick<User, 'id' | 'code' | 'name' | 'specialty'> & Partial<Pick<User, 'active' | 'role'>>)[]; parts: Part[]; locations: string[]; locationAreas?: LocationArea[]; specialties: string[]; catalogPaging?: boolean; catalogCounts?: { assets: number; parts: number; people: number }; assetLines?: { hall: string; line: string }[]; }
 export interface PageResult<T> { items: T[]; page: number; pageSize: number; total: number; totalPages: number; }
 export interface Participant { personId: string; personName?: string; specialty?: string; minutes: number; gradingPolicy?: 'two-stage-v1' | 'head-only-v1'; headGradeMaximum?: 3 | 9; supervisorCoefficient?: number | null; supervisorScoreSource?: 'individual' | 'legacy-specialty' | null; headCoefficient?: number | null; headScoreSource?: 'individual' | 'legacy-order' | null; finalScore?: number | null; }
 export interface ParticipantScore { personId: string; specialty: string; coefficient: number; actorName: string; createdAt: string; source: 'individual' | 'legacy-specialty'; }
@@ -11,6 +12,7 @@ export interface OrderPart { partId: string; code?: string; name?: string; unit?
 export interface ChecklistItem { text: string; done: boolean; }
 export interface Approval { id: string; stage: string; specialty?: string; decision: string; coefficient?: number | null; reason?: string; actorName: string; createdAt: string; carriedFromApprovalId?: string; carriedFromRevision?: number; carriedByName?: string; carriedAt?: string; }
 export interface WorkOrder {
+ workTarget?: 'location' | 'equipment';
  reportedDowntimeMinutes?:number|null;
  pmEffectiveSupervisorId?:string; pmOriginalSupervisorId?:string; pmCanTransferResponsibility?:boolean; pmExecutionSpecialty?:string;
  pmOverdue?:boolean; pmAssigned?:boolean; pmOverdueDays?:number; pmLateExecution?:boolean; pmSubmittedAt?:string|null; pmExecutedAt?:string|null;

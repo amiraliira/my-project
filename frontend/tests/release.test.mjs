@@ -7,7 +7,7 @@ const compiled = ts.transpileModule(readFileSync(new URL('../src/compatibility.t
  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 }).outputText;
 const { candidateRelease, startWithCompatibleBackend, requiredCapabilities } = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
-const candidate = { status: 'ok', apiVersion: 8, databaseProvider: 'postgresql', databaseVersionNum: 170011, schemaVersion: 12, capabilities: [...requiredCapabilities], releaseStage: 'candidate', productionAccepted: false };
+const candidate = { status: 'ok', apiVersion: 8, databaseProvider: 'postgresql', databaseVersionNum: 170011, schemaVersion: 13, capabilities: [...requiredCapabilities], releaseStage: 'candidate', productionAccepted: false };
 
 test('complete candidate remains usable while its production acceptance stays visible', async () => {
  let sessions = 0;

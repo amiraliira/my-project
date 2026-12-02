@@ -106,7 +106,7 @@ export default function PersonnelActivity({ person, period, close }: {
      <div className="activity-record-heading">
       <div>
        <h3>{order.title || 'فعالیت بدون عنوان'}</h3>
-       {order.type !== 'GENERAL' && <p>{[order.assetName, order.line].filter(Boolean).join(' · ')}</p>}
+       {order.type !== 'GENERAL' && (order.assetName || order.line) && <p>{[order.assetName, order.line].filter(Boolean).join(' · ')}</p>}
        <small>{dateFa(order.workDate)}</small>
       </div>
       <Badge type={order.type}/>

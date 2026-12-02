@@ -7,8 +7,8 @@ export const roles: Record<string, string> = { technician: 'تکنسین', super
 export const statuses: Record<string, string> = { draft: 'پیش‌نویس', submitted: 'ارسال‌شده', supervisor: 'تأیید سرپرستان', planner: 'تأیید کارشناس نت', head: 'تأیید رئیس یا مدیر فنی', completed: 'تکمیل نهایی', returned: 'برگشت برای اصلاح', cancelled: 'لغوشده' };
 export const workTypes: Record<string, string> = { PM: 'نگهداری پیشگیرانه', EM: 'رفع خرابی اضطراری', CM: 'تعمیرات اصلاحی', GENERAL: 'امور محوله', PROJECT: 'پروژه' };
 
-export function reportEquipment(order: { type: string; assetId: string; assetCode?: string; assetName?: string; line?: string }) {
- if (order.type === 'GENERAL' || (!order.line?.trim() && (
+export function reportEquipment(order: { type: string; assetId: string; assetCode?: string; assetName?: string; line?: string; workTarget?: 'location' | 'equipment' }) {
+ if (order.type === 'GENERAL' || order.workTarget === 'location' || (!order.line?.trim() && (
   order.assetName === 'سایر — کارهای عمومی' || order.assetName === 'امور عمومی' || order.assetName === workTypes.GENERAL ||
   (order.assetId?.startsWith('general-hall-') && order.assetCode?.startsWith('GENERAL-'))
  ))) return '';
