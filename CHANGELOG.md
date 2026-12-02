@@ -1,5 +1,16 @@
 # Changelog
 
+## rc13 revision 3 - Maintenance locations (2026-12-02)
+
+- Manage onsite and offsite locations, assign equipment to them, and archive and restore locations and equipment.
+- Record Assigned Work and location-only Projects at an active location without requiring equipment. Preserve recorded report locations when equipment later moves.
+- Apply the additive PostgreSQL core 12-to-13 migration before starting this revision.
+
+## rc13 revision 2 - PM setup follow-up (2026-12-02)
+
+- Allow the technical head to confirm a complete PM plan from the setup review list. Reload the persisted readiness status, count and remaining blockers after saving.
+- Keep PM plan confirmation and schedule activation separate. Apply the same equipment and calendar checks when preparing a plan and when assessing its readiness.
+
 ## rc13 revision 2 - PostgreSQL and upgrade follow-up (2026-11-30)
 
 - Use PostgreSQL for current schema-11 and schema-12 SQL and integration tests. Keep historical SQLite fixtures for legacy snapshot compatibility.

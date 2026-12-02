@@ -22,13 +22,29 @@ During review, the authorized supervisor can correct participant minutes and add
 
 Each account's inbox shows its own final performance. Personnel-wide grading reports remain restricted to the head.
 
-In personnel performance, use the selected month and year or the all-period view. Select a person's activity chart, then a hall to open the underlying reports. The chart uses the selected person's recorded participation time and counts each completed report once. Hall labels use the equipment's current registered location. An account can view its own activity.
+In personnel performance, use the selected month and year or the all-period view. Select a person's activity chart, then a hall to open the underlying reports. The chart uses the selected person's recorded participation time and counts each completed report once. Hall and line labels use the location recorded on the report. An account can view its own activity.
+
+## Maintenance locations and equipment
+
+Open **تجهیزات و شناسنامه → مدیریت محل‌ها**. Create a location and select **داخل شرکت** or **خارج شرکت**. Use **افزودن تجهیز** in that location or select the location before opening **تجهیز جدید**. A line is optional.
+
+In **ثبت گزارش کار**, select the actual location. **امور محوله** can use a location without equipment. **پروژه** also offers a location-only option. PM, EM and CM require physical equipment. Activity and personnel reports group work by the recorded location.
+
+Archive unused locations or equipment to remove them from new selections. Report history stays available. A location with active physical equipment can be archived after the equipment is moved or archived. An equipment record linked to an active PM schedule or OEE line requires resolving that link first.
 
 ## PM forms and responsibility
 
 Authorized editors can change activity text and add/remove activities through the application's PM editor. A PDF export represents the current saved revision. Issued original submission evidence is preserved separately from later corrections.
 
 Head/manager can select any eligible active supervisor for PM execution, independently of the technical form classification. Correction of untouched issued drafts is audited and clears the previous assignee. The responsible supervisor chooses a technician from the execution team. The original issued identity and completed evidence remain unchanged.
+
+### Complete a PM plan that requires review
+
+1. As the technical head, open **برگه‌ها و تقویم PM → راه‌اندازی برنامه‌ها → برگه نیازمند تنظیم جداگانه**.
+2. Select **تنظیم این برگه**. Complete the equipment or group roster, responsible supervisor and calendar schedule. Enter the reason and select **بررسی قبل از ثبت**.
+3. Select **ثبت و تأیید تنظیمات**. The setup page reloads. A ready plan moves to the ready list and the review count decreases. If the plan still requires review, the page shows the remaining requirements.
+
+Use **ذخیرهٔ پیش‌نویس** to keep an incomplete edit. Issuing forms is a separate action under **راه‌اندازی برنامه‌ها**.
 
 ### Review and correct utilities responsibility
 
@@ -63,7 +79,7 @@ Select a bar to see reports for that group with their descriptions, participants
 
 ## Optional OEE
 
-OEE is module version 1 on the core schema-12 application. Activation is an explicit database operation, not a configuration toggle or PM scheduling change. The agreed availability loss is technical stoppage; CIP remains part of operating time. Actual line configuration and production figures are entered by the authorized users after activation. See the [OEE guide](../backend/oee/README.md).
+OEE is module version 1 on the core schema-13 application. Activation is an explicit database operation, not a configuration toggle or PM scheduling change. The agreed availability loss is technical stoppage; CIP remains part of operating time. Actual line configuration and production figures are entered by the authorized users after activation. See the [OEE guide](../backend/oee/README.md).
 
 ## Shared interface behavior
 

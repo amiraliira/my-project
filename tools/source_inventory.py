@@ -51,6 +51,9 @@ def required_contract_files(release):
     if 'personnel-activity-drilldown' in release.get('requiredCapabilities', ()):
         required.update({'backend/src/pak_maintenance/performance_service.py',
                          'frontend/src/PersonnelActivity.tsx', 'frontend/src/personnel-activity.css'})
+    if release['coreSchemaVersion'] >= 13:
+        required.update({'backend/schema/postgresql-upgrade-12-to-13.sql',
+                         'frontend/src/LocationOptions.tsx', 'frontend/src/MasterData.tsx'})
     if 'pm-routing-review' in release.get('requiredCapabilities', ()):
         required.update({'backend/src/pak_maintenance/pm_responsibility.py',
                          'frontend/src/PmRoutingReview.tsx', 'frontend/src/pm-routing-review.css'})

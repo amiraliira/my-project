@@ -1,6 +1,6 @@
 # PAK Maintenance
 
-PAK **2.0.0-rc.13, delivery revision 2** adds a redesigned management workspace, person-to-hall activity review, and PM responsibility review. It includes the five work categories and combined activity report from revision 1.
+PAK **2.0.0-rc.13, delivery revision 3** adds configurable maintenance locations, equipment archiving and offsite work reports.
 
 For an existing installation, start with the [deployment guide](deploy/README.md#update-the-working-installation). It covers the exact GitHub revision, backup, schema check, backend switch and frontend publication in order.
 
@@ -24,7 +24,7 @@ For an existing installation, start with the [deployment guide](deploy/README.md
 | Backend application | `2.0.0rc13` |
 | Frontend application | `2.0.0-rc.13` |
 | API | `8`, including personnel activity drilldown and PM routing review |
-| Core schema | **12** |
+| Core schema | **13** |
 | Optional OEE module | **1** |
 | PostgreSQL | 17 or newer |
 
@@ -64,6 +64,6 @@ cd "$HOME/Desktop/PAK-Project"
 python3 -B tools/verify_source.py
 ```
 
-Expect JSON with `successful: true` and `handoffRevision: 2`. If verification reports a missing file or checksum mismatch, extract a fresh copy of the full archive.
+Expect JSON with `successful: true` and `handoffRevision: 3`. If verification reports a missing file or checksum mismatch, extract a fresh copy of the full archive.
 
 Obtain the complete project from GitHub at the agreed commit or use its matching release ZIP. Preserve exact filenames, including `__init__.py`, `.gitignore`, `.gitattributes` and `.env.example`.

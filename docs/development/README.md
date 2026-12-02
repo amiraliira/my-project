@@ -27,7 +27,7 @@ The retained `backend/launchers/*.cmd` files and `backend/tools/package_portable
 
 ## Compatibility and data contract
 
-The current contracts are backend `2.0.0rc13`, frontend `2.0.0-rc.13`, API 8, core schema 12 and optional OEE 1. Core 12 adds the `CM` and `GENERAL` work categories through an explicit owner migration. The `/api/reports/activities` and `/api/reports/activities/orders` endpoints share date, category, grouping and access scope with the activity chart. The release advertises `work-categories-v1` and `activity-reporting-v1`.
+The current contracts are backend `2.0.0rc13`, frontend `2.0.0-rc.13`, API 8, core schema 13 and optional OEE 1. Core 12 adds the `CM` and `GENERAL` work categories. Core 13 adds managed locations, equipment status and a saved report location through an explicit PostgreSQL owner migration. The `/api/reports/activities` and `/api/reports/activities/orders` endpoints share date, category, grouping and access scope with the activity chart.
 
 A schema change needs an explicit migration design, stopped-writer and backup/restore plan, native PostgreSQL tests, preservation checks and rollback/reconciliation instructions. Startup must never become an implicit migration or reset hook. A successful version marker check alone does not establish a valid complete storage contract.
 

@@ -6,9 +6,9 @@ This is the single update procedure for the reported Linux installation. An auth
 
 ## Update the working installation
 
-Release **2.0.0-rc.13, delivery revision 2** uses API **8**, core schema **12** and optional OEE **1**. Apply only the owner-run migrations required by the inspected schema. Deploy the backend and supplied frontend build from the same archive. Reuse the working database, private configuration, database roles and any installed OEE v1 module.
+Release **2.0.0-rc.13, delivery revision 3** uses API **8**, core schema **13** and optional OEE **1**. Apply only the owner-run migrations required by the inspected schema. Deploy the backend and supplied frontend build from the same archive. Reuse the working database, private configuration, database roles and any installed OEE v1 module.
 
-The PostgreSQL-only follow-up uses the same core migration path. A verified core 12 skips the core SQL in gate 4. See the [changelog](../CHANGELOG.md#rc13-revision-2---postgresql-and-upgrade-follow-up-2026-11-30).
+An installation already on core 12 runs only [12 to 13](../backend/schema/README.md#core-12-to-13) in gate 4.
 
 ### What to install from rc12
 
@@ -16,11 +16,11 @@ The PostgreSQL-only follow-up uses the same core migration path. A verified core
 | --- | --- |
 | Backend | Transfer the complete `backend/` from this release. Reuse the working Python virtual environment and run its dependency check. |
 | Frontend | Publish the supplied `frontend/dist/` after the upgraded backend passes health. Node and a frontend build are optional when using the supplied assets. |
-| Database | Inspect the actual core marker. Core 11 runs 11-to-12, core 10 runs 10-to-11 and then 11-to-12, and valid core 12 skips SQL. |
+| Database | Inspect the core marker and follow the migration table in gate 4. |
 | Private files | Preserve the working database settings, PM originals, backups and logs under `PAK-data/`. |
 | OEE and Nginx | Reuse a valid installed OEE v1 and the existing working proxy. |
 
-Compared with rc12, rc13 adds Assigned Work and CM, the combined and category activity reports, personnel activity by hall, the review interface for PM responsibility and the redesigned management workspace. From rc13 revision 1 with valid core 12, revision 2 needs the new backend and frontend files only.
+Compared with rc12, rc13 adds Assigned Work and CM, the combined and category activity reports, personnel activity by hall, the review interface for PM responsibility and the redesigned management workspace. Revision 3 adds maintenance locations and stored report locations.
 
 ### What happens to the rc12 data
 
@@ -31,7 +31,7 @@ Compared with rc12, rc13 adds Assigned Work and CM, the combined and category ac
 | PM templates, edits, plans, issued forms, archives and assignments | Retain their identities and history. A new responsibility review screen does not itself transfer a form or change its execution team. |
 | PM original documents and metadata | Preserve the complete private seed folder separately from the database dump. Source-only downloads do not contain these documents. |
 | Existing OEE v1 lines, sheets and revisions | Preserve them; skip OEE creation SQL. A missing module has its own activation procedure after the core update. |
-| Database structure | Apply only the guarded migrations selected by the actual core marker. Core 10-to-11 updates PM routing guards/indexes; 11-to-12 expands allowed work categories. |
+| Database structure | Apply only the guarded migrations selected by the actual core marker. Core 10-to-11 updates PM routing guards. 11-to-12 expands the allowed work categories. 12-to-13 adds managed locations, equipment status and report location snapshots. |
 
 The verified native backup and its isolated restore rehearsal protect recovery; the before/after inspection checks preservation while writers are stopped. Follow the [rc12 data checklist](../docs/runtime-data/README.md#preserve-rc12-data-when-updating-to-rc13) for the private files and settings. Record counts and password-hash fingerprints privately; matching counts alone do not prove every record is identical. Keep the verified backup and inspect representative historical reports, scores, PM downloads and OEE history before acceptance.
 
@@ -59,7 +59,7 @@ cd "$HOME/Desktop/PAK-Project"
 python3 -B tools/verify_source.py
 ```
 
-Expect exit code zero and JSON with `successful: true`, `applicationVersion: 2.0.0-rc.13` and `handoffRevision: 2`. This checks the matching frontend build as part of the delivery. **STOP** on a missing file, checksum mismatch, wrong revision or unreviewed local change; obtain a fresh complete copy of the agreed commit.
+Expect exit code zero and JSON with `successful: true`, `applicationVersion: 2.0.0-rc.13` and `handoffRevision: 3`. This checks the matching frontend build as part of the delivery. **STOP** on a missing file, checksum mismatch, wrong revision or unreviewed local change; obtain a fresh complete copy of the agreed commit.
 
 ### 2. Preserve private files and identify what is running
 
@@ -89,9 +89,10 @@ With writers still stopped, the schema owner follows the [versioned migration st
 
 | Inspected core marker | Run | Required result |
 | --- | --- | --- |
-| Exactly one row `10` | `postgresql-upgrade-10-to-11.sql`, inspect, then `postgresql-upgrade-11-to-12.sql` | First exactly one row `11`, then exactly one row `12` |
-| Exactly one row `11` | `postgresql-upgrade-11-to-12.sql` | Exactly one row `12` |
-| Exactly one row `12` | No core SQL | Verify the complete schema/runtime contract |
+| Exactly one row `10` | 10-to-11, 11-to-12, then 12-to-13 | Verify each marker in order |
+| Exactly one row `11` | 11-to-12, then 12-to-13 | Verify each marker in order |
+| Exactly one row `12` | `postgresql-upgrade-12-to-13.sql` | Exactly one row `13` |
+| Exactly one row `13` | Verify the complete schema/runtime contract | Core verification passes |
 | `8` or `9` | Use the database guide's older-version appendix to reach `10` first | Check each committed marker before the next step |
 | Missing, multiple or any other marker | No migration | **STOP** and investigate |
 
@@ -150,7 +151,7 @@ curl --fail --show-error \
   http://127.0.0.1:5187/api/health
 ```
 
-If the existing public origin uses HTTPS or another host, use that configured host and scheme in this diagnostic. Expect HTTP 200 JSON with `version: 2.0.0rc13`, `packageRevision: 2`, `apiVersion: 8`, `schemaVersion: 12`, and capabilities `personnel-activity-drilldown` and `pm-routing-review`.
+If the existing public origin uses HTTPS or another host, use that configured host and scheme in this diagnostic. Expect HTTP 200 JSON with `version: 2.0.0rc13`, `packageRevision: 3`, `apiVersion: 8`, `schemaVersion: 13`, and capabilities `personnel-activity-drilldown` and `pm-routing-review`.
 
 After this passes, back up the existing UI and [publish this same release's supplied `frontend/dist/`](#publish-a-changed-frontend). Reuse the working proxy. From a client computer, check its public route:
 

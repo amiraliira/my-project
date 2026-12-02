@@ -1,14 +1,15 @@
 {
   "applicationVersion": "2.0.0-rc.13",
-  "packageRevision": 2,
-  "updateDate": "2026-11-22",
+  "packageRevision": 3,
+  "updateDate": "2026-12-02",
   "apiVersion": 8,
-  "coreSchemaVersion": 12,
+  "coreSchemaVersion": 13,
   "optionalOeeSchemaVersion": 1,
   "supportedSourceCoreSchemaVersions": [
     10,
     11,
-    12
+    12,
+    13
   ],
   "archiveRoot": "PAK-Project",
   "releaseStage": "locally-tested-candidate",
@@ -25,7 +26,8 @@
   "requiresVerifiedNativeBackup": true,
   "explicitUpgrades": [
     "postgresql-upgrade-10-to-11.sql",
-    "postgresql-upgrade-11-to-12.sql"
+    "postgresql-upgrade-11-to-12.sql",
+    "postgresql-upgrade-12-to-13.sql"
   ],
   "entryPoint": "README.md",
   "verification": "Local PostgreSQL, frontend build, and browser checks",
@@ -35,13 +37,14 @@
     "frontend/dist/assets/Vazirmatn-Medium-D86t5Axy.woff2",
     "frontend/dist/assets/Vazirmatn-SemiBold-26ZP1ILp.woff2"
   ],
-  "scope": "Management workspace and review controls, personnel hall drilldown, PM routing review and per-unit creation, and guided rc12 update",
+  "scope": "Configurable maintenance locations and equipment lifecycle, offsite work reports, persisted report locations, and PM setup confirmation",
   "requiredCapabilities": [
     "em-downtime-drilldown",
     "pm-responsibility-cross-team",
     "work-categories-v1",
     "activity-reporting-v1",
     "personnel-activity-drilldown",
-    "pm-routing-review"
+    "pm-routing-review",
+    "maintenance-locations-v1"
   ]
 }
