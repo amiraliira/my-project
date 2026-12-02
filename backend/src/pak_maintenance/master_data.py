@@ -28,6 +28,15 @@ _PART_COLUMNS = """SELECT id,code,name,specification,unit,version,unit_cost,
 COALESCE((SELECT quantity_units FROM part_consumption_totals ct WHERE ct.part_id=parts.id),0) AS consumed_units,
 COALESCE((SELECT report_count FROM part_consumption_totals ct WHERE ct.part_id=parts.id),0) AS consumed_reports"""
 _USER_COLUMNS = "SELECT id,code,name,role,specialty,active,session_epoch FROM users"
+_ASSET_COLUMNS = "SELECT id,code,name,hall,line,body,version,active FROM assets"
+_LOCATION_AREAS = """
+SELECT name,scope,active,version FROM maintenance_locations
+UNION ALL
+SELECT old.hall AS name,'onsite' AS scope,1 AS active,1 AS version
+FROM (SELECT hall FROM assets UNION SELECT hall FROM pm_templates) old
+WHERE trim(old.hall)<>'' AND NOT EXISTS (SELECT 1 FROM maintenance_locations ml WHERE ml.name=old.hall)
+ORDER BY name
+"""
 
 
 def _body(body):
@@ -81,10 +90,25 @@ def _asset(row, technician=False):
     if not isinstance(result, dict):
         raise ApiError(409, "اطلاعات شناسنامهٔ تجهیز باید توسط مدیر سامانه بررسی شود.")
     result.update({key: row[key] for key in ("id", "code", "name", "hall", "line")})
+    result["active"] = row["active"] == 1
     result['isGeneralWork'] = is_general_asset(row)
     if not technician:
         result["version"] = row["version"]
     return result
+
+
+def _location(row):
+    return {"name": row["name"], "scope": row["scope"], "active": row["active"] == 1, "version": row["version"]}
+
+
+def _register_asset_location(connection, name):
+    connection.execute(
+        "INSERT INTO maintenance_locations(name,scope,active,version) VALUES(:name,'onsite',1,1) "
+        "ON CONFLICT(name) DO NOTHING", {"name": name},
+    )
+    location = connection.one("SELECT active FROM maintenance_locations WHERE name=:name FOR UPDATE", {"name": name})
+    if location is None or location["active"] != 1:
+        raise ApiError(400, "محل فعال برای تجهیز انتخاب کنید.")
 
 
 def _part(row, technician=False):
@@ -132,18 +156,20 @@ class MasterDataService:
         reference_only = user.role not in PERSONNEL_ADMINISTRATORS
         people_scope = " AND specialty<>''" if technician else " AND role IN ('technician','supervisor')" if reference_only else ""
         with self.db.transaction(write=False) as c:
-            counts = {"assets": c.scalar("SELECT COUNT(*) FROM assets"), "parts": c.scalar("SELECT COUNT(*) FROM parts"),
+            counts = {"assets": c.scalar("SELECT COUNT(*) FROM assets WHERE active=1"), "parts": c.scalar("SELECT COUNT(*) FROM parts"),
                       "people": c.scalar("SELECT COUNT(*) FROM users WHERE active=1" + people_scope)}
             if not paged and max(counts.values()) > 10000:
                 raise ApiError(413, "مرجع اطلاعات بزرگ است؛ نسخه جدید صفحه‌بندی‌شده سامانه را باز کنید.")
-            assets = [] if paged else [_asset(row, technician) for row in c.query("SELECT id,code,name,hall,line,body,version FROM assets ORDER BY code,id")]
+            assets = [] if paged else [_asset(row, technician) for row in c.query(_ASSET_COLUMNS + " WHERE active=1 ORDER BY code,id")]
             people = [] if paged else [_person(row, reference_only) for row in c.query(_USER_COLUMNS + " WHERE active=1" + people_scope + " ORDER BY name,id")]
             parts = [] if paged else [_part(row, technician) for row in c.query(_PART_COLUMNS + " FROM parts ORDER BY code,id")]
-            lines = c.query("SELECT DISTINCT hall,line FROM assets ORDER BY hall,line") if paged else []
-            locations = [row["hall"] for row in c.query("SELECT DISTINCT hall FROM assets ORDER BY hall")]
+            lines = c.query("SELECT DISTINCT hall,line FROM assets WHERE active=1 AND " + physical_asset_sql() +
+                            " ORDER BY hall,line") if paged else []
+            areas = [_location(row) for row in c.query(_LOCATION_AREAS)]
+            locations = [row["name"] for row in areas if row["active"]]
             specialties = [row["specialty"] for row in c.query("SELECT DISTINCT specialty FROM users WHERE specialty<>'' ORDER BY specialty")]
         return {"assets": assets, "people": people, "parts": parts, "catalogPaging": paged,
-                "catalogCounts": counts, "assetLines": lines, "locations": locations, "specialties": specialties}
+                "catalogCounts": counts, "assetLines": lines, "locations": locations, "locationAreas": areas, "specialties": specialties}
 
     def catalog(self, user, kind, query=None):
         require(user, registration=True)
@@ -171,7 +197,7 @@ class MasterDataService:
                 return raw
             if isinstance(raw, str) and raw.lower() in ("true", "false"):
                 return raw.lower() == "true"
-            raise ApiError(400, "فیلتر پرسنل معتبر نیست.")
+            raise ApiError(400, "فیلتر وضعیت معتبر نیست.")
 
         page, size = page_bounds(number("page"), number("pageSize"))
         raw_ids = query.get("ids", "")
@@ -219,16 +245,23 @@ class MasterDataService:
                 columns_to_search = ("code", "name", "specification") if kind == "parts" else ("code", "name", "hall", "line")
                 filters.append("(" + " OR ".join(f"LOWER({column}) LIKE :search ESCAPE '~'" for column in columns_to_search) + ")")
             if kind == "assets":
+                active = flag("active")
+                if active is False and user.role not in _EDIT_ROLES:
+                    raise ApiError(403, "نمایش فهرست تجهیزات بایگانی‌شده به دسترسی مدیریت نیاز دارد.")
+                if active is not None or not ids:
+                    filters.append("active=:active")
+                    args["active"] = int(active is not False)
                 if 'workType' in query:
                     if query['workType'] not in WORK_TYPES:
                         raise ApiError(400, 'ماهیت کار برای انتخاب تجهیز معتبر نیست.')
-                    if query['workType'] == 'CM':
-                        filters.append(physical_asset_sql())
+                    filters.append(physical_asset_sql())
+                if flag("physicalOnly"):
+                    filters.append(physical_asset_sql())
                 for field in ("hall", "line"):
                     if field in query:
                         args[field] = text(query[field], maximum=100, field="فیلتر محل", trim=False)
                         filters.append(f"{field}=:{field}")
-                columns, projector = "SELECT id,code,name,hall,line,body,version FROM assets", lambda row: _asset(row, technician)
+                columns, projector = _ASSET_COLUMNS, lambda row: _asset(row, technician)
             else:
                 columns, projector = _PART_COLUMNS + " FROM parts", lambda row: _part(row, technician)
             source, order = kind, "code,id"
@@ -260,6 +293,71 @@ class MasterDataService:
                      for row in c.query("SELECT * FROM audit" + where + " ORDER BY created_at DESC,id DESC LIMIT :size OFFSET :offset", args)]
             return _page(items, page, size, c.scalar("SELECT COUNT(*) FROM audit" + where, args)) if paged else items
 
+    def locations(self, user):
+        require(user, *_EDIT_ROLES)
+        with self.db.transaction(write=False) as c:
+            return {"items": [_location(row) for row in c.query(_LOCATION_AREAS)]}
+
+    def save_location(self, user, body, *, creating):
+        require(user, *_EDIT_ROLES)
+        body = _body(body)
+        name = _field(body, "name", 100, 1)
+        scope = _field(body, "scope", 16, 1)
+        if scope not in ("onsite", "offsite"):
+            raise ApiError(400, "داخل یا خارج شرکت را مشخص کنید.")
+        previous = name if creating else _field(body, "previousName", 100, 1)
+        version = 0 if creating else _version(body)
+        active = True if creating else _flag(body.get("active"))
+        args = {"name": name, "previous": previous, "scope": scope, "active": int(active), "version": version}
+
+        def operation(c):
+            _actor(c, user, _EDIT_ROLES)
+            if creating:
+                exists = c.scalar(
+                    "SELECT EXISTS(SELECT 1 FROM maintenance_locations WHERE name=:name) "
+                    "OR EXISTS(SELECT 1 FROM assets WHERE hall=:name) "
+                    "OR EXISTS(SELECT 1 FROM pm_templates WHERE hall=:name)", args,
+                )
+                if exists:
+                    raise ApiError(409, "این محل از قبل وجود دارد. آن را از فهرست انتخاب کنید.")
+                c.execute(
+                    "INSERT INTO maintenance_locations(name,scope,active,version) VALUES(:name,:scope,1,1)", args,
+                )
+            else:
+                # Old importers and seed fixtures can still supply locations through their hall strings.
+                c.execute(
+                    "INSERT INTO maintenance_locations(name,scope,active,version) "
+                    "SELECT :previous,'onsite',1,1 WHERE EXISTS(SELECT 1 FROM assets WHERE hall=:previous) "
+                    "OR EXISTS(SELECT 1 FROM pm_templates WHERE hall=:previous) ON CONFLICT(name) DO NOTHING", args,
+                )
+                old = c.one(
+                    "SELECT name,scope,active,version FROM maintenance_locations WHERE name=:previous FOR UPDATE", args,
+                )
+                if old is None:
+                    raise ApiError(404, "محل پیدا نشد.")
+                if old["version"] != version:
+                    raise ApiError(409, "محل هم‌زمان تغییر کرده است. فهرست را تازه‌سازی کنید.")
+                if name != previous and c.scalar(
+                    "SELECT EXISTS(SELECT 1 FROM assets WHERE hall=:previous) "
+                    "OR EXISTS(SELECT 1 FROM pm_templates WHERE hall=:previous) "
+                    "OR EXISTS(SELECT 1 FROM maintenance_locations WHERE name=:name) "
+                    "OR EXISTS(SELECT 1 FROM assets WHERE hall=:name) "
+                    "OR EXISTS(SELECT 1 FROM pm_templates WHERE hall=:name)", args,
+                ):
+                    raise ApiError(409, "این نام قبلاً استفاده شده است. محل تازه تعریف کنید و تجهیزات را از شناسنامه جابه‌جا کنید.")
+                if not active and c.scalar(
+                    "SELECT EXISTS(SELECT 1 FROM assets WHERE hall=:previous AND active=1 AND " + physical_asset_sql() + ")", args,
+                ):
+                    raise ApiError(409, "ابتدا تجهیزات فعال این محل را جابه‌جا یا بایگانی کنید.")
+                c.execute(
+                    "UPDATE maintenance_locations SET name=:name,scope=:scope,active=:active,version=version+1 "
+                    "WHERE name=:previous AND version=:version", args,
+                )
+            result = _location(c.one("SELECT name,scope,active,version FROM maintenance_locations WHERE name=:name", args))
+            audit(c, user, "create" if creating else "edit", "location", name, dict(result, previousName=previous))
+            return result
+        return self._run(operation)
+
     def save_asset(self, user, body, asset_id=None):
         require(user, *_EDIT_ROLES)
         body = _body(body)
@@ -274,12 +372,62 @@ class MasterDataService:
                   "manufacturer": _field(body, "manufacturer", 200), "model": _field(body, "model", 200), "serial": _field(body, "serial", 200), "version": previous + 1}
         def operation(c):
             _actor(c, user, _EDIT_ROLES)
+            old = None if creating else c.one(_ASSET_COLUMNS + " WHERE id=:id FOR UPDATE", {"id": identifier})
+            if not creating and (old is None or old["version"] != previous):
+                raise ApiError(409, "تجهیز پیدا نشد یا هم‌زمان تغییر کرده است؛ اطلاعات را تازه‌سازی کنید.")
+            if old and is_general_asset(old):
+                raise ApiError(409, "این شناسه برای ثبت گزارش بدون تجهیز استفاده می‌شود.")
+            if is_general_asset(result):
+                raise ApiError(400, "برای این تجهیز یک نام یا خط دیگر انتخاب کنید.")
+            if creating or old["hall"] != result["hall"]:
+                _register_asset_location(c, result["hall"])
             args = dict(result, previous=previous, body=dumps(result))
             count = c.execute("INSERT INTO assets(id,code,name,hall,line,version,body) VALUES(:id,:code,:name,:hall,:line,:version,:body)" if creating else
                               "UPDATE assets SET code=:code,name=:name,hall=:hall,line=:line,version=:version,body=:body WHERE id=:id AND version=:previous", args)
             if count != 1:
                 raise ApiError(409, "تجهیز پیدا نشد یا هم‌زمان تغییر کرده است؛ اطلاعات را تازه‌سازی کنید.")
             audit(c, user, "create" if creating else "edit", "asset", identifier, result)
+            return dict(result, active=creating or old["active"] == 1)
+        return self._run(operation)
+
+    def set_asset_status(self, user, body, asset_id):
+        require(user, *_EDIT_ROLES)
+        body = _body(body)
+        version = _version(body)
+        if type(body.get("active")) is not bool:
+            raise ApiError(400, "وضعیت تجهیز را مشخص کنید.")
+        active = body["active"]
+        args = {"id": text(asset_id, maximum=100, field="شناسه تجهیز"), "active": int(active), "version": version}
+
+        def operation(c):
+            _actor(c, user, _EDIT_ROLES)
+            asset = c.one(_ASSET_COLUMNS + " WHERE id=:id FOR UPDATE", args)
+            if asset is None:
+                raise ApiError(404, "تجهیز پیدا نشد.")
+            if asset["version"] != version:
+                raise ApiError(409, "تجهیز هم‌زمان تغییر کرده است؛ اطلاعات را تازه‌سازی کنید.")
+            if is_general_asset(asset):
+                raise ApiError(409, "این شناسه برای ثبت گزارش بدون تجهیز استفاده می‌شود.")
+            if active == (asset["active"] == 1):
+                return _asset(asset)
+            if active:
+                _register_asset_location(c, asset["hall"])
+            elif c.scalar(
+                "SELECT EXISTS(SELECT 1 FROM plans WHERE active=1 AND asset_id=:id) OR EXISTS ("
+                "SELECT 1 FROM pm_weekly_plans p JOIN pm_templates t ON t.id=p.template_id WHERE p.active=1 "
+                "AND (p.asset_id=:id OR jsonb_exists(CAST(p.body AS jsonb)->'assetIds',:id) "
+                "OR jsonb_exists(CAST(t.body AS jsonb)->'assetMemberCodes',:code)))", dict(args, code=asset["code"]),
+            ):
+                raise ApiError(409, "برای این تجهیز برنامهٔ PM فعال وجود دارد. ابتدا برنامه را اصلاح یا متوقف کنید.")
+            elif c.scalar("SELECT to_regclass('public.oee_lines') IS NOT NULL") and c.scalar(
+                "SELECT EXISTS(SELECT 1 FROM oee_lines WHERE active=1 AND (asset_id=:id OR "
+                "CAST(body AS jsonb)->'components' @> jsonb_build_array(jsonb_build_object('assetId', CAST(:id AS text)))))", args,
+            ):
+                raise ApiError(409, "این تجهیز به خط فعال OEE متصل است. ابتدا اتصال خط را تغییر دهید.")
+            c.execute("UPDATE assets SET active=:active,version=version+1 WHERE id=:id AND version=:version", args)
+            result = _asset(c.one(_ASSET_COLUMNS + " WHERE id=:id", args))
+            audit(c, user, "restore" if active else "archive", "asset", asset["id"],
+                  {"hall": asset["hall"], "code": asset["code"], "version": result["version"]})
             return result
         return self._run(operation)
 
@@ -405,7 +553,8 @@ class MasterDataService:
                 old_assignee = loads(existing["body"]).get("assigneeId", "")
                 if not c.scalar("SELECT COUNT(*) FROM users WHERE id=:id AND specialty=:specialty", {"id": old_assignee, "specialty": user.specialty}):
                     raise ApiError(403, "این برنامه در حوزه سرپرستی شما نیست.")
-            if not c.scalar("SELECT COUNT(*) FROM assets WHERE id=:id", {"id": result["assetId"]}):
+            if not c.scalar("SELECT COUNT(*) FROM assets WHERE id=:id AND (active=1 OR :inactive_allowed=1) AND " + physical_asset_sql(),
+                            {"id": result["assetId"], "inactive_allowed": int(not result["active"] and not creating)}):
                 raise ApiError(400, "دستگاه معتبر انتخاب کنید.")
             assigned = c.one("SELECT active,specialty FROM users WHERE id=:id", {"id": result["assigneeId"]})
             if assigned is None or assigned["active"] != 1:

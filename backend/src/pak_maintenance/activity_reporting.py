@@ -55,7 +55,7 @@ AND report_body->>'downtimeMinutes' ~ '^[0-9]{1,4}$'
 THEN CASE WHEN (report_body->>'downtimeMinutes')::integer BETWEEN 0 AND 1440
 THEN (report_body->>'downtimeMinutes')::integer END END"""
         return """WITH selected AS (
-SELECT o.id,o.type,o.work_date,o.duration_minutes,a.hall,a.line,""" + body + """ AS report_body,
+SELECT o.id,o.type,o.work_date,o.duration_minutes,COALESCE(o.location_hall,a.hall) AS hall,COALESCE(o.location_line,a.line) AS line,""" + body + """ AS report_body,
 COALESCE((SELECT SUM(CAST(p.minutes AS BIGINT)) FROM participants p WHERE p.order_id=o.id),0) AS person_minutes
 FROM orders o JOIN assets a ON a.id=o.asset_id
 WHERE o.status='completed' AND o.work_date>=:start AND o.work_date<=:end

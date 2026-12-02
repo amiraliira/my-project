@@ -104,6 +104,12 @@ _REQUIRED_COLUMNS = {
     "stock_movements": frozenset(("id", "part_id", "quantity_units", "created_at")),
     "stock_request_claims": frozenset(("actor_id", "request_key", "movement_id", "payload_hash")),
 }
+_LOCATION_SCHEMA_COLUMNS = {
+    **_REQUIRED_COLUMNS,
+    "assets": _REQUIRED_COLUMNS["assets"] | {"active"},
+    "orders": _REQUIRED_COLUMNS["orders"] | {"location_hall", "location_line"},
+    "maintenance_locations": frozenset(("name", "scope", "active", "version")),
+}
 
 
 class DatabaseConfigurationError(ValueError):
@@ -376,7 +382,7 @@ class Connection:
 
 
 class Database:
-    schema_version = 12
+    schema_version = 13
 
     def __init__(self, config: DatabaseConfig | Mapping[str, Any]):
         self.config = config if isinstance(config, DatabaseConfig) else DatabaseConfig(**dict(config))
@@ -576,15 +582,16 @@ class Database:
     def _verify_schema_connection(self, connection: Connection, *, require_guards: bool = True, runtime_role: bool = True, expected_version: int | None = None) -> None:
         """Verify within an owner migration transaction before its commit."""
         expected_version = self.schema_version if expected_version is None else expected_version
-        if expected_version not in (9, 10, 11, 12):
-            raise ValueError("Only the explicit schema-9/10/11 migration sources or current schema-12 contract are supported")
+        if expected_version not in (9, 10, 11, 12, 13):
+            raise ValueError("Only explicit core migration sources 9 to 12 and current core 13 are supported")
+        required_columns = _LOCATION_SCHEMA_COLUMNS if expected_version == 13 else _REQUIRED_COLUMNS
         try:
             versions = connection.query("SELECT version FROM schema_version")
             if len(versions) != 1 or type(versions[0]["version"]) is not int or versions[0]["version"] != expected_version:
                 raise SchemaMismatchError(f"Database schema must have exactly one version-{expected_version} marker. Apply the supplied explicit upgrades while writers are stopped; startup never migrates data.")
             if self.is_sqlite and expected_version >= 11:
                 raise SchemaMismatchError(f"Schema {expected_version} requires PostgreSQL.")
-            for table, required in _REQUIRED_COLUMNS.items():
+            for table, required in required_columns.items():
                 if self.is_sqlite:
                     columns = {row["name"] for row in connection.query(f"PRAGMA table_info({table})")}
                 else:
@@ -623,7 +630,7 @@ class Database:
                             raise SchemaMismatchError("The runtime database account must not be able to create schema objects.")
                         if connection.scalar("SELECT COUNT(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND pg_has_role(current_user,c.relowner,'MEMBER')"):
                             raise SchemaMismatchError("The runtime database account must not own or be a member of an owner role for application tables.")
-                        bindings = {f"table_{index}": name for index, name in enumerate(_REQUIRED_COLUMNS)}
+                        bindings = {f"table_{index}": name for index, name in enumerate(required_columns)}
                         whitelist = ",".join(":" + name for name in bindings)
                         privileges = connection.query(
                             "SELECT c.relname AS table_name,"
@@ -640,7 +647,7 @@ class Database:
                         # A comma-separated has_table_privilege list means
                         # ANY privilege in PostgreSQL, not ALL. Check each
                         # required and forbidden privilege independently.
-                        if ({row["table_name"] for row in privileges} != set(_REQUIRED_COLUMNS)
+                        if ({row["table_name"] for row in privileges} != set(required_columns)
                                 or any(any(row[permission] is not True for permission in ("can_select", "can_insert", "can_update", "can_delete"))
                                        or row["can_truncate"] is not False or row["can_trigger"] is not False for row in privileges)):
                             raise SchemaMismatchError("The runtime database account requires SELECT, INSERT, UPDATE and DELETE on every application table, and must not have TRUNCATE or TRIGGER privileges. No permissions have been changed.")
@@ -654,8 +661,37 @@ class Database:
                 if expected_version >= 12:
                     from .work_category_contract import verify_work_category_contract
                     verify_work_category_contract(connection)
+                if expected_version == 13:
+                    self._verify_location_contract(connection)
         except Exception as error:
             driver_error = not self.is_sqlite and self._driver is not None and isinstance(error, self._driver.Error)
             if isinstance(error, (sqlite3.DatabaseError, KeyError)) or driver_error:
                 raise SchemaMismatchError(f"The existing database cannot be verified as schema {expected_version}. No migration has been run.") from None
             raise
+
+    @staticmethod
+    def _verify_location_contract(connection):
+        types = {(row["table_name"], row["column_name"]): row["data_type"] for row in connection.query("""
+            SELECT table_name,column_name,data_type FROM information_schema.columns WHERE table_schema='public'
+            AND (table_name='maintenance_locations' OR (table_name='assets' AND column_name='active')
+                 OR (table_name='orders' AND column_name IN ('location_hall','location_line')))
+        """)}
+        expected = {("maintenance_locations", "name"): "text", ("maintenance_locations", "scope"): "text",
+                    ("maintenance_locations", "active"): "integer", ("maintenance_locations", "version"): "integer",
+                    ("assets", "active"): "integer", ("orders", "location_hall"): "text",
+                    ("orders", "location_line"): "text"}
+        if types != expected:
+            raise SchemaMismatchError("The schema-13 maintenance location column types are incomplete.")
+        if connection.scalar("""
+            SELECT COUNT(*) FROM pg_constraint WHERE convalidated
+            AND ((conrelid='public.assets'::regclass AND conname='ck_assets_active_state')
+                 OR (conrelid='public.maintenance_locations'::regclass
+                     AND conname IN ('maintenance_locations_pkey','ck_maintenance_locations_scope','ck_maintenance_locations_active')))
+        """) != 4:
+            raise SchemaMismatchError("The schema-13 maintenance location constraints are incomplete.")
+        if not connection.scalar("""
+            SELECT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.orders'::regclass
+                          AND tgname='capture_order_location' AND NOT tgisinternal AND tgenabled IN ('O','A')
+                          AND tgfoid='public.pak_capture_order_location()'::regprocedure AND tgtype=7)
+        """):
+            raise SchemaMismatchError("The schema-13 order location snapshot trigger is missing or disabled.")

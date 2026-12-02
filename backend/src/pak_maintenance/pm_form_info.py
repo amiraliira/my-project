@@ -9,7 +9,7 @@ def cells(template):
     return (cell for table in template.get("tables",[]) for row in table.get("rows",[]) for cell in row.get("cells",[]) if isinstance(cell,dict))
 
 
-def lookup_assets(c,codes=(),ids=()):
+def lookup_assets(c,codes=(),ids=(),*,active_only=False):
     """Fetch only referenced members, in portable bounded parameter batches."""
     found={}
     for column,values in (("code",codes),("id",ids)):
@@ -17,7 +17,8 @@ def lookup_assets(c,codes=(),ids=()):
         for start in range(0,len(values),400):
             params={f"m{i}":value for i,value in enumerate(values[start:start+400])}
             expression=",".join(":"+key for key in params)
-            for row in c.query(f"SELECT id,code,name,hall FROM assets WHERE {column} IN ({expression})",params):found[row["id"]]=row
+            active = " AND active=1" if active_only else ""
+            for row in c.query(f"SELECT id,code,name,hall FROM assets WHERE {column} IN ({expression})" + active,params):found[row["id"]]=row
     return list(found.values())
 
 

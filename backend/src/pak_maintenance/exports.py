@@ -148,12 +148,14 @@ def report(services, request, user, name):
         return Result(status=204)
     q = request.query
     if name == "works":
-        headings = ("شماره", "تاریخ میلادی", "تاریخ شمسی", "نوع", "وضعیت", "کد دستگاه", "دستگاه", "عنوان", "شرح", "مدت تعمیر", "توقف تولید", "امتیاز نهایی")
+        headings = ("شماره", "تاریخ میلادی", "تاریخ شمسی", "نوع", "وضعیت", "کد دستگاه", "دستگاه", "عنوان", "شرح", "مدت تعمیر", "توقف تولید", "امتیاز نهایی", "محل ثبت‌شده", "خط ثبت‌شده")
         def rows():
             from datetime import date
             for w in services.work.export(user, type=q.get('type'), status=q.get('status'), q=q.get('q'), asset_id=q.get('assetId')):
                 jalali = format_persian(date.fromisoformat(w["workDate"])) if w.get("workDate") else ""
-                yield [w.get(k) for k in ("number", "workDate")] + [jalali] + [w.get(k) for k in ("type", "status", "assetCode", "assetName", "title", "description", "durationMinutes", "downtimeMinutes", "score")]
+                equipment = ("", "") if w.get("workTarget") == "location" else (w.get("assetCode"), w.get("assetName"))
+                yield [w.get("number"), w.get("workDate"), jalali, w.get("type"), w.get("status"), *equipment,
+                       *(w.get(k) for k in ("title", "description", "durationMinutes", "downtimeMinutes", "score", "hall", "line"))]
     elif name == "people":
         headings = ("شماره کار", "تاریخ", "پرسنل", "تخصص", "دقیقه", "ضریب سرپرست", "ضریب رئیس", "امتیاز")
         def rows():

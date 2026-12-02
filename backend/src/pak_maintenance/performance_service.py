@@ -6,10 +6,12 @@ from .permissions import can_view_personnel_reports
 from .quantity import value as quantity_value
 from .reporting_service import FACT_JOINS, score_aggregate, parse_score
 from .score_facts import round_score, stored_decimal
+from .work_categories import physical_asset_sql
 
 MONTH_NAMES = ("فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند")
 BASIC_JOINS = "FROM orders o JOIN participants p ON p.order_id=o.id JOIN users u ON u.id=p.person_id"
 HALL_JOINS = "FROM participants p JOIN orders o ON o.id=p.order_id JOIN assets a ON a.id=o.asset_id"
+RECORDED_HALL = "COALESCE(o.location_hall,a.hall)"
 HALL_TOTALS = "COUNT(*) AS activity_count,COALESCE(SUM(CAST(p.minutes AS BIGINT)),0) AS minutes"
 
 
@@ -82,7 +84,7 @@ class PerformanceService:
             args.update(start=selected["startDate"], end=selected["endDate"])
         if activities:
             args["hall"] = text(hall, maximum=100, field="سالن", trim=False)
-            where += " AND a.hall=:hall"
+            where += f" AND {RECORDED_HALL}=:hall"
         with self.db.transaction(write=False) as c:
             from .security import assert_live_actor
             assert_live_actor(c, viewer, lock=False)
@@ -94,14 +96,15 @@ class PerformanceService:
                         "activityCount": int(totals["activity_count"]), "minutes": int(totals["minutes"]),
                         "page": page, "pageSize": size}
             if activities:
-                rows = c.query("SELECT o.id,o.work_date,o.type,o.title,o.description,a.name AS asset_name,"
-                               "a.line,p.minutes " + HALL_JOINS + where +
+                rows = c.query("SELECT o.id,o.work_date,o.type,o.title,o.description,CASE WHEN " +
+                               physical_asset_sql("a") + " THEN a.name ELSE '' END AS asset_name,"
+                               "COALESCE(o.location_line,a.line) AS line,p.minutes " + HALL_JOINS + where +
                                " ORDER BY o.work_date DESC,o.id DESC LIMIT :size OFFSET :offset", args)
                 items = self._hall_activity_details(c, rows)
                 return {**response, "hall": args["hall"], "items": items, "total": response["activityCount"]}
-            total = c.scalar("SELECT COUNT(DISTINCT a.hall) " + HALL_JOINS + where, args)
-            rows = c.query("SELECT a.hall," + HALL_TOTALS + " " + HALL_JOINS + where +
-                           " GROUP BY a.hall ORDER BY minutes DESC,a.hall LIMIT :size OFFSET :offset", args)
+            total = c.scalar(f"SELECT COUNT(DISTINCT {RECORDED_HALL}) " + HALL_JOINS + where, args)
+            rows = c.query(f"SELECT {RECORDED_HALL} AS hall," + HALL_TOTALS + " " + HALL_JOINS + where +
+                           f" GROUP BY {RECORDED_HALL} ORDER BY minutes DESC,hall LIMIT :size OFFSET :offset", args)
         return {**response, "total": int(total), "items": [
             {"hall": row["hall"], "activityCount": int(row["activity_count"]), "minutes": int(row["minutes"])}
             for row in rows

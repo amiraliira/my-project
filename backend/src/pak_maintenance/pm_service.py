@@ -62,6 +62,15 @@ def template_view(row,detail=True):
     return {key:j.get(key) for key in ("id","planId","title","specialty","hall","period","version","mappingStatus","issues","isCustom","hasOriginal","retired","lifecycleState")}
 def plan_view(row):
     j=parse(row["body"]);j.update(version=row["version"],active=row["active"]==1,mappingConfirmed=row["mapping_confirmed"]==1);return j
+
+def declared_group_members(template):
+    if template.get("formKind") != "grouped-inspection" and len(template.get("assetMemberCodes", [])) <= 1:
+        return None
+    return info.member_codes(template) or list(dict.fromkeys(
+        declaration.get("value", "") for declaration in template.get("originalCodeDeclarations", [])
+        if declaration.get("kind") == "group-member-row"
+    ))
+
 def issued_template(c,order_id):
     row=c.one("SELECT r.body FROM pm_weekly_occurrences p JOIN pm_template_revisions r ON r.template_id=p.template_id AND r.revision=p.template_version WHERE p.order_id=:id",{"id":order_id})
     return parse(row["body"]) if row else None
@@ -163,11 +172,14 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
             if row is None:raise ApiError(404,"برنامه پیدا نشد.")
             if user.role=="supervisor" and row["specialty"]!=user.specialty and row["supervisor_id"]!=user.id:raise ApiError(403,"برنامه خارج از حوزهٔ مسئولیت شما است.")
             j=plan_view(row);template=parse(c.scalar("SELECT body FROM pm_templates WHERE id=:id",dict(id=row["template_id"])))
-            j.update(info.metadata(template));codes=info.member_codes(template)
+            j.update(info.metadata(template))
+            j["calendarEligible"] = j.get("calendarEligible") is not False and template.get("calendarEligible") is not False
+            declared = declared_group_members(template)
+            codes = declared if declared is not None else info.member_codes(template)
             members={a["code"]:a for a in info.lookup_assets(c,codes)}
             j.update(memberCodes=codes,memberCount=len(codes),assetCount=len(members),members=[dict(code=code,assetId=members.get(code,{}).get("id"),name=members.get(code,{}).get("name"),hall=members.get(code,{}).get("hall")) for code in codes])
             info.apply_hall_projection(j,[a["hall"] for a in members.values()]);j["equipmentLabel"]=info.equipment_label(j,{k:a["name"] for k,a in members.items()})
-            j.update(identityStatus="working-roster" if info.empty_pump_roster(template) else "unlinked" if not codes else "missing-members" if len(members)<len(codes) else "present",groupedSheet=template.get("formKind")=="grouped-inspection" or len(codes)>1,templateVersion=template.get("version"),nonCalendarBlockers=schedule.non_calendar_blockers(template),recurrence=j.get("recurrence") or dict(mode="annual-slots"))
+            j.update(identityStatus="working-roster" if info.empty_pump_roster(template) else "unlinked" if not codes else "missing-members" if len(members)<len(codes) else "present",groupedSheet=declared is not None,templateVersion=template.get("version"),nonCalendarBlockers=schedule.non_calendar_blockers(template),recurrence=j.get("recurrence") or dict(mode="annual-slots"))
             p=info.period(template);j["sourcePeriodSuggestion"]=dict(unit="month",interval=p.interval_months) if p.interval_months is not None else dict(unit="week",interval=1) if p.period_class=="weekly" else None
             j["assetLabel"]=c.scalar("SELECT code||' · '||name FROM assets WHERE id=:id",dict(id=row.get("asset_id"))) if row.get("asset_id") else None
             j["supervisorLabel"]=c.scalar("SELECT name FROM users WHERE id=:id",dict(id=row.get("supervisor_id"))) if row.get("supervisor_id") else None
@@ -380,7 +392,7 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
             if cursor<=current:pending()
 
     def edit_plan(self,user,id,input,instant=None):
-        require_chief(user);why=reason(input);start=validate_date(text(input,"startDate",10),"شروع برنامه");asset=text(input,"assetId",100);owner=text(input,"supervisorId",100)
+        require_chief(user);why=reason(input);start=validate_date(text(input,"startDate",10),"شروع برنامه");requested_asset=text(input,"assetId",100);owner=text(input,"supervisorId",100)
         issue=validate_date(text(input,"issueFromDate",10),"شروع صدور برگه‌ها") if input.get("issueFromDate") is not None else None
         if issue and issue<start:raise ApiError(400,"شروع صدور برگه‌ها نباید پیش از شروع برنامه باشد.")
         setup_key,setup_hash=text(input,"setupRequestKey",50),text(input,"setupPayloadHash",64)
@@ -396,13 +408,15 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
         if active and (not confirmed or not owner):raise ApiError(400,"فعال‌سازی به تأیید تطبیق، تجهیز و سرپرست معتبر نیاز دارد.")
         instant=instant or datetime.now(timezone.utc)
         def operation(c):
-            nonlocal asset
+            asset = requested_asset
             from .security import assert_live_actor
             assert_live_actor(c,user)
             row=c.one("SELECT * FROM pm_weekly_plans WHERE id=:id",dict(id=id))
             if row is None:raise ApiError(404,"برنامه پیدا نشد.")
             require_version(row,input);j=parse(row["body"]);self.require_drained(c,instant,plan_id=id)
-            if asset and not c.scalar("SELECT COUNT(*) FROM assets WHERE id=:asset",dict(asset=asset)):raise ApiError(400,"تجهیز معتبر انتخاب کنید.")
+            if asset and not c.scalar("SELECT COUNT(*) FROM assets WHERE id=:asset AND (active=1 OR :allow_archived=1)",
+                                      dict(asset=asset, allow_archived=int(not active and row.get("asset_id")==asset))):
+                raise ApiError(400,"تجهیز فعال انتخاب کنید.")
             tr=c.one("SELECT * FROM pm_templates WHERE id=:id",dict(id=row["template_id"]))
             template=parse(tr["body"])
             if tr["mapping_status"]=="retired" or template.get("lifecycleState")=="retired":raise ApiError(409,"این برگه حذف شده است؛ ابتدا آن را بازگردانید.")
@@ -416,11 +430,11 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
                     if c.execute("UPDATE pm_templates SET body=:body,version=version+1 WHERE id=:id AND version=:version",dict(body=dump(template),id=tr["id"],version=tv))!=1:raise ApiError(409,"برگه هم‌زمان تغییر کرده است.")
                     c.execute("INSERT INTO pm_template_revisions(template_id,revision,body,reason,actor_id,created_at) VALUES(:id,:revision,:body,:reason,:actor,:created)",dict(id=tr["id"],revision=tv+1,body=dump(template),reason=why,actor=user.id,created=now()))
                     audit(c,user,"revise-pm-group-roster","pm-template",tr["id"],dict(previous=tv,revision=tv+1,reason=why,memberCodes=roster,appliesTo="future-occurrences"))
-            ids=[];codes=[];grouped=template.get("formKind")=="grouped-inspection" or len(template.get("assetMemberCodes",[]))>1
+            ids=[];codes=[];declared=declared_group_members(template);grouped=declared is not None
             if grouped:
-                declared=info.member_codes(template) or list(dict.fromkeys(x.get("value","") for x in template.get("originalCodeDeclarations",[]) if x.get("kind")=="group-member-row"))
                 for code in declared:
-                    member=c.scalar("SELECT id FROM assets WHERE code=:code",dict(code=code))
+                    member=c.scalar("SELECT id FROM assets WHERE code=:code AND (active=1 OR :allow_archived=1)",
+                                    dict(code=code,allow_archived=int(not active)))
                     if not member:
                         if active:raise ApiError(409,f"تجهیز {code} برگه گروهی در شناسنامه تجهیزات پیدا نشد.")
                         continue
@@ -434,7 +448,8 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
             if active and schedule.non_calendar_blockers(template):raise ApiError(409,"برگه فعالیت اجرایی یا اعضای معتبر ندارد؛ فعال‌سازی ممکن نیست.")
             if active and source and recurrence["meterPolicy"]!="calendar-only":raise ApiError(409,"موتور ساعت دستگاه هنوز فعال نیست؛ مبنای تقویمی باید صریح توسط رئیس انتخاب شود.")
             if active and not source and not canonical:raise ApiError(400,"برای برنامهٔ سالانه، ماه و هفتهٔ اجرا را تعیین کنید.")
-            if active and not source and j.get("calendarEligible") is False:raise ApiError(409,"این برگه شرط ساعت یا دورهٔ چندساله دارد؛ مبنای تکرار پیوسته و تصمیم رئیس لازم است.")
+            if active and not source and (j.get("calendarEligible") is False or template.get("calendarEligible") is False or info.period(template).meter_hours is not None):
+                raise ApiError(409,"این برگه شرط ساعت یا دورهٔ چندساله دارد؛ مبنای تکرار پیوسته و تصمیم رئیس لازم است.")
             was=bool(j.get("activatedAt")) or row["active"]==1
             if not was and j.get("approvedAt"):
                 was=any(parse(r["body"]).get("active") is True and parse(r["body"]).get("mappingConfirmed") is True for r in c.query("SELECT body FROM pm_plan_revisions WHERE plan_id=:id",dict(id=id)))

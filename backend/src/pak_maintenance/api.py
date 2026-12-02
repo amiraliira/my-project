@@ -16,7 +16,7 @@ from .security import COOKIE, require
 from .permissions import CHIEFS, PM_PROPOSERS, PERSONNEL_ADMINISTRATORS
 
 CAPABILITIES = (
-    "personnel-activity-drilldown", "pm-routing-review",
+    "personnel-activity-drilldown", "pm-routing-review", "maintenance-locations-v1",
     "work-categories-v1", "activity-reporting-v1",
     "pm-responsibility-cross-team",
     "em-downtime-drilldown",
@@ -257,7 +257,7 @@ class Api:
         management = ("admin", "head", "manager", "planner")
         inbox_roles = ("supervisor", "planner", "head", "manager", "admin")
         add("GET", "/api/health", lambda r, u: {"status": "ok", "database": self.config.database.provider,
-            "version": __version__, "packageRevision": __package_revision__, "apiVersion": 8, "schemaVersion": 12,
+            "version": __version__, "packageRevision": __package_revision__, "apiVersion": 8, "schemaVersion": 13,
             "databaseProvider": self.config.database.provider,
             "databaseVersionNum": s.db.server_version_num,
             "databaseVersion": s.db.server_version,
@@ -323,6 +323,10 @@ class Api:
         for kind, method in (("assets", s.master.save_asset), ("parts", s.master.save_part)):
             add("POST", "/api/" + kind, lambda r, u, method=method: method(u, r.json()), roles=management)
             add("PUT", "/api/" + kind + "/{id}", lambda r, u, id, method=method: method(u, r.json(), id), roles=management)
+        add("GET", "/api/locations", lambda r, u: s.master.locations(u), roles=management)
+        add("POST", "/api/locations", lambda r, u: s.master.save_location(u, r.json(), creating=True), roles=management)
+        add("PUT", "/api/locations", lambda r, u: s.master.save_location(u, r.json(), creating=False), roles=management)
+        add("PUT", "/api/assets/{id}/status", lambda r, u, id: s.master.set_asset_status(u, r.json(), id), roles=management)
         add("GET", "/api/assets/{id}/history", lambda r, u, id:
             s.work.list_page(u, page=r.integer("page"), page_size=r.integer("pageSize"), asset_id=id)
             if "page" in r.query or "pageSize" in r.query else s.work.list(u, asset_id=id))

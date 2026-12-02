@@ -4,6 +4,7 @@ import hashlib
 from .common import ApiError, dumps
 
 WORK_TYPES = frozenset({'PM', 'EM', 'CM', 'PROJECT', 'GENERAL'})
+LOCATION_WORK_TYPES = frozenset({'GENERAL', 'PROJECT'})
 GENERAL_WORK_LABEL = 'امور محوله'
 GENERAL_TARGET_NAMES = ('سایر — کارهای عمومی', 'امور عمومی', GENERAL_WORK_LABEL)
 # These fixed names are owned by the application and are never user input.
@@ -25,16 +26,28 @@ def physical_asset_sql(alias='assets'):
             f" OR ({alias}.id LIKE 'general-hall-%' AND {alias}.code LIKE 'GENERAL-%')))")
 
 
+def location_state(connection, hall):
+    """Return whether a registered location is active, or None for legacy labels."""
+    if connection.is_sqlite:
+        return None
+    active = connection.scalar('SELECT active FROM maintenance_locations WHERE name=:hall', {'hall': hall})
+    return None if active is None else active == 1
+
+
 def general_hall_target(connection, hall):
-    """Resolve/create a logical target only during an explicit authorized report save.
+    """Resolve a location-only report target inside the authorized save transaction.
 
     Existing targets and historical orders are never renamed or reclassified.
-    A hall must already exist in master data. Creation shares the report's
-    transaction, so a rejected report cannot leave an orphan target behind.
+    A registered location can begin with no equipment. Older locations are
+    also recognized by their assets until they are added to the registry.
     """
-    if not hall or len(hall) > 100 or '\x00' in hall or not connection.scalar(
-            'SELECT COUNT(*) FROM assets WHERE hall=:hall', {'hall': hall}):
-        raise ApiError(400, 'سالن معتبر برای امور محوله انتخاب کنید.')
+    if not hall or len(hall) > 100 or '\x00' in hall:
+        raise ApiError(400, 'محل معتبر انتخاب کنید.')
+    registered = location_state(connection, hall)
+    if registered is False or registered is None and not connection.scalar(
+            'SELECT EXISTS(SELECT 1 FROM assets WHERE hall=:hall) OR '
+            'EXISTS(SELECT 1 FROM pm_templates WHERE hall=:hall)', {'hall': hall}):
+        raise ApiError(400, 'محل فعال انتخاب کنید.')
     digest = hashlib.md5(hall.encode('utf-8'), usedforsecurity=False).hexdigest()
     identifier, code = 'general-hall-' + digest, 'GENERAL-' + digest[:12]
     args = {'hall': hall, 'id': identifier, 'code': code, 'name': GENERAL_WORK_LABEL}

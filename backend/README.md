@@ -96,7 +96,7 @@ PAK_DEVELOPMENT=false
 python -B tools/check_installation.py --config
 ```
 
-Expect source version `2.0.0rc13`, this backend's package path, installed dependency checks, the correct configuration source and valid PM seed paths. Verify core schema **12** before starting this release. Use the [database migration steps](schema/README.md#3-apply-only-the-required-migrations) when the existing schema is older. OEE module **1** is optional.
+Expect source version `2.0.0rc13`, this backend's package path, installed dependency checks, the correct configuration source and valid PM seed paths. Verify core schema **13** before starting this release. Use the [database migration steps](schema/README.md#3-apply-only-the-required-migrations) when the existing schema is older. OEE module **1** is optional.
 
 This command validates local source, dependencies and settings. It does not open the database or prove that the database role/schema is correct. Do not start Uvicorn until this check passes. For missing seed files, use [runtime-data recovery](../docs/runtime-data/README.md); creating an empty `seed/` directory does not install PM documents.
 
@@ -120,7 +120,7 @@ In a second terminal:
 curl --fail --show-error -H 'Host: 192.168.12.92' -H 'X-Forwarded-Proto: http' -H 'X-Forwarded-For: 127.0.0.1' http://127.0.0.1:5187/api/health
 ```
 
-Expect HTTP 200 JSON with `version: 2.0.0rc13`, `apiVersion: 8`, `schemaVersion: 12`, `packageRevision: 2` and capabilities `personnel-activity-drilldown` and `pm-routing-review`. The Host and forwarded protocol must match `PAK_PUBLIC_URL`. This direct loopback probe supplies the same metadata as the configured local proxy; it does not change Uvicorn's proxy trust.
+Expect HTTP 200 JSON with `version: 2.0.0rc13`, `apiVersion: 8`, `schemaVersion: 13`, `packageRevision: 3` and capabilities `personnel-activity-drilldown` and `pm-routing-review`. The Host and forwarded protocol must match `PAK_PUBLIC_URL`. This direct loopback probe supplies the same metadata as the configured local proxy; it does not change Uvicorn's proxy trust.
 
 ## 5. Run detached and inspect logs
 

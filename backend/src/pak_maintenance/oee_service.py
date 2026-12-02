@@ -101,8 +101,9 @@ class OeeService:
             if version != (previous['version'] if previous else 0):
                 raise ApiError(409, 'تعریف خط تغییر کرده است؛ تازه‌سازی کنید.')
             for asset in [clean['assetId'], *(x['assetId'] for x in components)]:
-                if asset and not c.scalar('SELECT COUNT(*) FROM assets WHERE id=:id',dict(id=asset)):
-                    raise ApiError(400, 'تجهیز انتخابی پیدا نشد.')
+                if asset and not c.scalar('SELECT COUNT(*) FROM assets WHERE id=:id AND (active=1 OR :allow_archived=1)',
+                                          dict(id=asset,allow_archived=int(not active and previous is not None))):
+                    raise ApiError(400, 'تجهیز فعال انتخاب کنید.')
             key = identifier or str(uuid4())
             values = dict(id=key, code=clean['code'], name=clean['name'], asset=clean['assetId'],
                 active=int(active), version=version+1, body=dumps(clean))

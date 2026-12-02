@@ -12,7 +12,7 @@ from .score_facts import participant_score, round_score, stored_decimal, decimal
 from .consumption_service import capture as capture_consumption
 from .pm_responsibility import effective_owner, owner_sql, execution_started
 from .work_review_correction import ReviewCorrectionMixin
-from .work_categories import WORK_TYPES, general_hall_target, is_general_asset
+from .work_categories import LOCATION_WORK_TYPES, WORK_TYPES, general_hall_target, is_general_asset, location_state
 
 ROLES = {"technician", "supervisor", "planner", "head", "manager", "admin"}
 
@@ -199,10 +199,20 @@ OR NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=p.order_id AND a.revisi
         if len(status or "") > 30 or len(asset_id or "") > 100 or len(hall or "") > 100:
             raise ApiError(400, "فیلتر کار نامعتبر است.")
         args.update(type=type or None, status=status or None, asset=asset_id or None, hall=hall or None)
-        result = " AND (CAST(:type AS TEXT) IS NULL OR o.type=:type) AND (CAST(:status AS TEXT) IS NULL OR o.status=:status) AND (CAST(:asset AS TEXT) IS NULL OR o.asset_id=:asset OR EXISTS(SELECT 1 FROM pm_weekly_assets pa WHERE pa.order_id=o.id AND pa.asset_id=:asset)) AND (CAST(:hall AS TEXT) IS NULL OR EXISTS(SELECT 1 FROM assets fa WHERE fa.id=o.asset_id AND fa.hall=:hall))"
+        result = (" AND (CAST(:type AS TEXT) IS NULL OR o.type=:type)"
+                  " AND (CAST(:status AS TEXT) IS NULL OR o.status=:status)"
+                  " AND (CAST(:asset AS TEXT) IS NULL OR o.asset_id=:asset OR EXISTS("
+                  "SELECT 1 FROM pm_weekly_assets pa WHERE pa.order_id=o.id AND pa.asset_id=:asset))"
+                  " AND (CAST(:hall AS TEXT) IS NULL OR o.location_hall=:hall OR (o.location_hall IS NULL AND EXISTS("
+                  "SELECT 1 FROM assets fa WHERE fa.id=o.asset_id AND fa.hall=:hall)))")
         if overdue:
             result += " AND o.due_date IS NOT NULL AND o.due_date<:today"
-        return result + " AND (CAST(:search AS TEXT) IS NULL OR LOWER(o.number) LIKE :search ESCAPE '~' OR LOWER(o.title) LIKE :search ESCAPE '~' OR LOWER(o.description) LIKE :search ESCAPE '~' OR EXISTS(SELECT 1 FROM assets sa WHERE sa.id=o.asset_id AND (LOWER(sa.code) LIKE :search ESCAPE '~' OR LOWER(sa.name) LIKE :search ESCAPE '~' OR LOWER(sa.hall) LIKE :search ESCAPE '~')))"
+        return result + (" AND (CAST(:search AS TEXT) IS NULL OR LOWER(o.number) LIKE :search ESCAPE '~'"
+                         " OR LOWER(o.title) LIKE :search ESCAPE '~' OR LOWER(o.description) LIKE :search ESCAPE '~'"
+                         " OR LOWER(o.location_hall) LIKE :search ESCAPE '~' OR EXISTS("
+                         "SELECT 1 FROM assets sa WHERE sa.id=o.asset_id AND (LOWER(sa.code) LIKE :search ESCAPE '~'"
+                         " OR LOWER(sa.name) LIKE :search ESCAPE '~'"
+                         " OR (o.location_hall IS NULL AND LOWER(sa.hall) LIKE :search ESCAPE '~'))))")
 
     def list_page(self, user, type=None, status=None, q=None, page=None, page_size=None, asset_id=None, view=None, hall=None, overdue=False):
         page, size = self.page_bounds(page, page_size)
@@ -256,9 +266,9 @@ OR NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=p.order_id AND a.revisi
         counts = {"total": len(orders), "pm": sum(o["type"] == "PM" for o in orders), "em": sum(o["type"] == "EM" for o in orders), "project": sum(o["type"] == "PROJECT" for o in orders), "cm": sum(o["type"] == "CM" for o in orders), "general": sum(o["type"] == "GENERAL" for o in orders), "overdue": sum(bool(o.get("dueDate")) and o["dueDate"] < today() for o in orders)}
         return {"orders": orders, "counts": counts, "stage": "supervisor" if user.role == "supervisor" else "head" if user.role == "head" else None, "specialty": user.specialty if user.role == "supervisor" else None}
 
-    def export(self, user, type=None, status=None, q=None, asset_id=None):
+    def export(self, user, type=None, status=None, q=None, asset_id=None, hall=None):
         args = self.query_parameters(user, q)
-        scope = self.read_scope(user) + self.filters(args, type, status, asset_id)
+        scope = self.read_scope(user) + self.filters(args, type, status, asset_id, hall)
         def rows():
             with self.db.transaction(write=False) as c:
                 created = identifier = None
@@ -317,7 +327,10 @@ OR NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=p.order_id AND a.revisi
         asset = data["assets"][row["asset_id"]]
         creator = data["users"][row["created_by"]]
         assignee = data["users"].get(row["assignee_id"])
-        j.update(id=identifier, number=row["number"], version=row["version"], workflowRevision=row["workflow_revision"], type=row["type"], status=row["status"], assetId=row["asset_id"], assetCode=asset["code"], assetName=asset["name"], hall=asset["hall"], line=asset["line"], createdBy=row["created_by"], createdByName=creator["name"], assigneeId=row["assignee_id"], assigneeName=assignee["name"] if assignee else None, workDate=row["work_date"], dueDate=row["due_date"], createdAt=row["created_at"], updatedAt=row["updated_at"])
+        hall = row.get("location_hall")
+        line = row.get("location_line")
+        j.update(id=identifier, number=row["number"], version=row["version"], workflowRevision=row["workflow_revision"], type=row["type"], status=row["status"], assetId=row["asset_id"], assetCode=asset["code"], assetName=asset["name"], hall=asset["hall"] if hall is None else hall, line=asset["line"] if line is None else line, createdBy=row["created_by"], createdByName=creator["name"], assigneeId=row["assignee_id"], assigneeName=assignee["name"] if assignee else None, workDate=row["work_date"], dueDate=row["due_date"], createdAt=row["created_at"], updatedAt=row["updated_at"])
+        j["workTarget"] = "location" if is_general_asset(asset) else "equipment"
         participants, approvals, grades, head_grades = (data[name].get(identifier, []) for name in ("participants", "approvals", "grades", "head_grades"))
         j["parts"] = [{"partId": p["part_id"], "code": p["code"], "name": p["name"], "unit": p["unit"], "quantity": value(p["quantity_units"])} for p in data["parts"].get(identifier, [])]
         j["approvals"] = []
@@ -434,25 +447,47 @@ OR NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=p.order_id AND a.revisi
         return value
 
     @staticmethod
-    def normalize(c, body, user, executed=False, *, preserve_assignment=False):
+    def _work_target(c, body, kind, previous):
+        asset = text(body, "assetId", 60)
+        hall = text(body, "hall", 100) if kind in LOCATION_WORK_TYPES else ""
+        if not asset and (kind == "GENERAL" or kind == "PROJECT" and hall):
+            old_asset = c.one("SELECT id,code,name,hall,line FROM assets WHERE id=:id",
+                              {"id": previous["asset_id"]}) if previous else None
+            old_hall = previous.get("location_hall") if previous else None
+            if old_asset and is_general_asset(old_asset) and hall == (old_asset["hall"] if old_hall is None else old_hall):
+                asset = old_asset["id"]
+            else:
+                asset = general_hall_target(c, hall)
+        active_column = "1 AS active" if c.is_sqlite else "active"
+        record = c.one("SELECT id,code,name,hall,line," + active_column + " FROM assets WHERE id=:id", {"id": asset})
+        if record is None:
+            raise ApiError(400, "دستگاه یا محل معتبر انتخاب کنید.")
+        same_target = previous is not None and asset == previous["asset_id"]
+        if not same_target and (record["active"] != 1 or location_state(c, record["hall"]) is False):
+            raise ApiError(400, "تجهیز یا محل غیرفعال است؛ یک گزینهٔ فعال انتخاب کنید.")
+        logical = is_general_asset(record)
+        if kind == "GENERAL" and not logical:
+            raise ApiError(400, "امور محوله را برای یک محل و بدون انتخاب تجهیز ثبت کنید.")
+        recorded_hall = previous.get("location_hall") if same_target else None
+        if logical and hall and hall != (record["hall"] if recorded_hall is None else recorded_hall):
+            raise ApiError(400, "محل ثبت گزارش با انتخاب شما مطابقت ندارد.")
+        if kind == "CM" and logical:
+            raise ApiError(400, "برای تعمیرات اصلاحی یک تجهیز انتخاب کنید. کارهای بدون تجهیز در امور محوله ثبت می‌شوند.")
+        if logical and kind not in LOCATION_WORK_TYPES and not same_target:
+            raise ApiError(400, "برای این ماهیت کار یک تجهیز انتخاب کنید.")
+        return asset
+
+    @staticmethod
+    def normalize(c, body, user, executed=False, *, preserve_assignment=False, previous=None):
         WorkService._role(user)
         if not isinstance(body, dict):
             raise ApiError(400, "اطلاعات کار باید یک شیء معتبر باشد.")
         participant_items = items(body, "participants", 3 if user.role == "technician" else 20)
         part_items, checklist_items = items(body, "parts", 200), items(body, "checklist", 200)
-        kind, asset = text(body, "type", 20), text(body, "assetId", 60)
+        kind = text(body, "type", 20)
         if kind not in WORK_TYPES:
             raise ApiError(400, "نوع کار نامعتبر است.")
-        hall = text(body, 'hall', 100) if kind == 'GENERAL' else ''
-        if kind == 'GENERAL' and not asset:
-            asset = general_hall_target(c, hall)
-        asset_record = c.one('SELECT id,code,name,hall,line FROM assets WHERE id=:id', {'id': asset})
-        if asset_record is None:
-            raise ApiError(400, "دستگاه معتبر انتخاب کنید.")
-        if kind == 'GENERAL' and (not is_general_asset(asset_record) or hall and asset_record['hall'] != hall):
-            raise ApiError(400, 'امور محوله را برای یک سالن و بدون انتخاب تجهیز ثبت کنید.')
-        if kind == 'CM' and is_general_asset(asset_record):
-            raise ApiError(400, 'برای تعمیرات اصلاحی یک تجهیز انتخاب کنید. کارهای بدون تجهیز در امور محوله ثبت می‌شوند.')
+        asset = WorkService._work_target(c, body, kind, previous)
         title, description = text(body, "title", 300), text(body, "description", 10000)
         if len(title) < 3:
             raise ApiError(400, "عنوان کار حداقل سه نویسه باشد.")
@@ -578,7 +613,10 @@ OR NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=p.order_id AND a.revisi
             if old:
                 self.version(old, body.get("version", -1))
                 self._require_edit(c, old, user)
-            j = self.normalize(c, body, user)
+            claim = c.one("SELECT order_id,payload_hash FROM request_claims WHERE actor_id=:actor AND request_key=:key",
+                          {"actor": user.id, "key": request_key}) if old is None and request_key else None
+            replay = self.get_row(c, claim["order_id"], user) if claim else None
+            j = self.normalize(c, body, user, previous=old if old is not None else replay)
             if old:
                 original = json_load(old["body"])
                 plan_id = original.get("planId")
@@ -594,24 +632,27 @@ OR NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=p.order_id AND a.revisi
                 self._preserve_pm(c, old, body, j, user, False)
             from .pm_hash_json import canonical_json
             digest = hashlib.sha256(canonical_json(j).encode("utf-8")).hexdigest().upper()
-            if old is None and request_key:
-                claim = c.one("SELECT order_id,payload_hash FROM request_claims WHERE actor_id=:actor AND request_key=:key", {"actor": user.id, "key": request_key})
-                if claim:
-                    if claim["payload_hash"] != digest:
-                        raise ApiError(409, "این درخواست قبلاً با محتوای دیگری ثبت شده است. فهرست کارها را بررسی کنید.")
-                    return self.view(c, self.get_row(c, claim["order_id"], user), user, detail=True)
+            if claim:
+                if claim["payload_hash"] != digest:
+                    raise ApiError(409, "این درخواست قبلاً با محتوای دیگری ثبت شده است. فهرست کارها را بررسی کنید.")
+                return self.view(c, replay, user, detail=True)
             identifier = order_id or str(uuid4())
             stamp = now()
             args = {"id": identifier, "type": j["type"], "asset": j["assetId"], "assignee": j["assigneeId"], "date": j["workDate"], "due": j["dueDate"], "body": json_dump(j), "title": j["title"], "description": j["description"], "duration": j["durationMinutes"], "now": stamp}
             if old is None:
                 args.update(number=f"{j['type']}-{j['workDate'].replace('-', '')}-{identifier.replace('-', '')}", creator=user.id)
-                c.execute("""INSERT INTO orders(id,number,version,workflow_revision,type,status,asset_id,created_by,assignee_id,work_date,due_date,body,title,description,duration_minutes,created_at,updated_at)
-VALUES(:id,:number,1,1,:type,'draft',:asset,:creator,:assignee,:date,:due,:body,:title,:description,:duration,:now,:now)""", args)
+                c.execute("""INSERT INTO orders(id,number,version,workflow_revision,type,status,asset_id,created_by,assignee_id,work_date,due_date,body,title,description,duration_minutes,created_at,updated_at,location_hall,location_line)
+SELECT :id,:number,1,1,:type,'draft',:asset,:creator,:assignee,:date,:due,:body,:title,:description,:duration,:now,:now,hall,line FROM assets WHERE id=:asset""", args)
                 if request_key:
                     c.execute("INSERT INTO request_claims(actor_id,request_key,order_id,payload_hash) VALUES(:actor,:key,:id,:hash)", {"actor": user.id, "key": request_key, "id": identifier, "hash": digest})
             else:
                 args["version"] = old["version"]
-                changed = c.execute("""UPDATE orders SET type=:type,asset_id=:asset,assignee_id=:assignee,work_date=:date,due_date=:due,body=:body,title=:title,description=:description,duration_minutes=:duration,updated_at=:now,version=version+1 WHERE id=:id AND version=:version""", args)
+                changed = c.execute("""UPDATE orders AS o
+SET type=:type,asset_id=:asset,assignee_id=:assignee,work_date=:date,due_date=:due,body=:body,title=:title,description=:description,
+duration_minutes=:duration,updated_at=:now,version=o.version+1,
+location_hall=CASE WHEN o.asset_id=:asset THEN COALESCE(o.location_hall,a.hall) ELSE a.hall END,
+location_line=CASE WHEN o.asset_id=:asset THEN COALESCE(o.location_line,a.line) ELSE a.line END
+FROM assets a WHERE o.id=:id AND o.version=:version AND a.id=:asset""", args)
                 if changed != 1:
                     raise ApiError(409, "کار هم‌زمان تغییر کرده است.")
             self.save_lines(c, identifier, j)
@@ -644,7 +685,7 @@ VALUES(:id,:number,1,1,:type,'draft',:asset,:creator,:assignee,:date,:due,:body,
             self.version(row, version)
             self._require_edit(c, row, user)
             original = json_load(row["body"])
-            j = self.normalize(c, original, user, executed=True)
+            j = self.normalize(c, original, user, executed=True, previous=row)
             if original.get("planId"):
                 j["planId"] = original["planId"]
             self._preserve_pm(c, row, original, j, user, True)

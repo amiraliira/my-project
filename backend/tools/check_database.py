@@ -139,7 +139,7 @@ def diagnose(database):
     if result['coreMarkers'] != [result['requiredCoreSchema']]:
         markers = result['coreMarkers']
         status = ('core-upgrade-required' if isinstance(markers,list) and len(markers)==1 and
-                  type(markers[0]) is int and markers[0] in (8,9,10,11) and
+                  type(markers[0]) is int and markers[0] in (8,9,10,11,12) and
                   markers[0] < result['requiredCoreSchema'] else 'core-invalid')
     elif privileged:
         status = 'runtime-privileged'
