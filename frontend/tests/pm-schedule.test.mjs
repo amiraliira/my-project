@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 const ts=createRequire(import.meta.url)('typescript');
 const code=ts.transpileModule(readFileSync(new URL('../src/pmSchedule.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
-const {recurrenceSlots,recurrenceLabel,initialRecurrence,formPeriodGroup}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const {recurrenceSlots,recurrenceLabel,initialRecurrence,formPeriodGroup,validRule,toggleWeek,weekStart,firstWeekOnOrAfter,hasManualWeeks}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const monthly={mode:'source-period',unit:'month',interval:10,anchorYear:1405,anchorMonth:7,week:2,meterPolicy:'calendar-only'};
 test('ten-month preview continues across Persian years from its first due month',()=>{
  assert.deepEqual(recurrenceSlots(monthly,[],1404),[]);
@@ -46,7 +46,9 @@ test('initial form period suggestion never replaces source calendar or approved 
  assert.deepEqual(initialRecurrence({...base,mappingConfirmed:true},'2026-10-05'),{mode:'annual-slots'});
  assert.deepEqual(initialRecurrence({...base,recurrence:monthly},'2026-10-05'),monthly);
  assert.deepEqual(initialRecurrence({...base,sourcePeriodSuggestion:null},'2026-10-05'),{mode:'annual-slots'});
- assert.deepEqual(initialRecurrence({...base,sourcePeriodSuggestion:{unit:'day',interval:45}},'2026-10-05'),{mode:'annual-slots'});
+ assert.deepEqual(initialRecurrence({...base,sourcePeriodSuggestion:{unit:'day',interval:45}},'2026-10-05'),
+   {mode:'source-period',unit:'day',interval:45,anchorDate:base.startDate,meterPolicy:'calendar-only'});
+ assert.deepEqual(initialRecurrence({...base,slots:[{month:1,week:2}],sourcePeriodSuggestion:{unit:'day',interval:15}},'2026-10-05'),{mode:'annual-slots'});
 });
 test('form groups retain distinct day, month and year intervals',()=>{
  const fifteen=formPeriodGroup({periodClass:'day-interval',intervalDays:15}),fortyFive=formPeriodGroup({periodClass:'day-interval',intervalDays:45});
@@ -57,4 +59,81 @@ test('form groups retain distinct day, month and year intervals',()=>{
  assert.equal(formPeriodGroup({periodClass:'multi-year',intervalMonths:120}).label,'هر ۱۰ سال');
  assert.equal(formPeriodGroup({periodClass:'monthly',intervalMonths:1,period:'ماهانه / ۴۰۰ ساعت'}).label,'ماهانه');
  assert.equal(formPeriodGroup({periodClass:'weekly'}).label,'هفتگی');
+});
+
+test('day rules use Tehran calendar dates across Persian month ends and leap years',()=>{
+ const day={mode:'source-period',unit:'day',interval:15,anchorDate:'2026-03-21',meterPolicy:'calendar-only'};
+ assert.equal(recurrenceLabel(day),'هر ۱۵ روز');
+ assert.equal(weekStart(1405,7,1),'2026-09-26');
+ assert.deepEqual(recurrenceSlots(day,[],1405).slice(0,3),[
+  {month:1,week:1,day:1,startDate:'2026-03-21'},
+  {month:1,week:3,day:16,startDate:'2026-04-05'},
+  {month:1,week:4,day:31,startDate:'2026-04-20'}]);
+ for(const interval of [10,15,20,45,150]){
+  let previous;
+  for(let year=1404;year<=1414;year++){
+   const dates=recurrenceSlots({...day,interval},[],year);
+   assert.equal(new Set(dates.map(s=>s.month+'-'+s.week)).size,dates.length);
+   for(const date of dates){
+    if(previous)assert.equal((Date.parse(date.startDate)-Date.parse(previous))/86400000,interval);
+    previous=date.startDate;
+   }
+  }
+ }
+ for(const invalid of [{interval:9},{interval:1.5},{interval:3651},{anchorDate:'2026-02-31'},{anchorDate:''}]){
+  assert.equal(validRule({...day,...invalid}),false);
+  assert.deepEqual(recurrenceSlots({...day,...invalid},[],1405),[]);
+ }
+});
+test('isolated week changes can be undone and do not reset the base recurrence',()=>{
+ const rule={...monthly,interval:12};
+ const move=toggleWeek(toggleWeek(rule,1405,7,2),1405,7,3);
+ assert.deepEqual(recurrenceSlots(move,[],1405),[{month:7,week:3}]);
+ assert.deepEqual(recurrenceSlots(move,[],1406),[{month:7,week:2}]);
+ assert.deepEqual(toggleWeek(toggleWeek(move,1405,7,2),1405,7,3).overrides,[]);
+});
+test('year boundaries match the reference calendar used by the backend',()=>{
+ const rows=JSON.parse(readFileSync(new URL('../../backend/src/pak_maintenance/persian_year_starts.json',import.meta.url),'utf8'));
+ for(let year=1300;year<=1600;year++){
+  const first=new Date((rows[year-1]-719163)*86400000).toISOString().slice(0,10);
+  const firstSlot=recurrenceSlots({mode:'source-period',unit:'day',interval:15,anchorDate:first},[],year)[0];
+  assert.deepEqual(firstSlot,{month:1,week:1,day:1,startDate:first});
+ }
+});
+
+test('new ten-month plans suggest the next available Saturday even near a month end',()=>{
+ assert.deepEqual(firstWeekOnOrAfter('2026-03-22'),{anchorYear:1405,anchorMonth:1,week:2});
+ assert.deepEqual(firstWeekOnOrAfter('2026-04-19'),{anchorYear:1405,anchorMonth:2,week:1});
+ const rule=initialRecurrence({slots:[],startDate:'2026-03-21',sourcePeriodSuggestion:{unit:'month',interval:10}},'2026-03-22');
+ assert.equal(rule.week,2);
+ assert.deepEqual(recurrenceSlots(rule,[],1405),[{month:1,week:2},{month:11,week:2}]);
+});
+test('a manual plan can contain one dated week only and is not reset when opened',()=>{
+ const single=toggleWeek({mode:'annual-slots'},1405,1,2);
+ assert.equal(hasManualWeeks(single,[],'2026-03-28'),true);
+ assert.equal(hasManualWeeks(single,[],'2026-03-29'),false);
+ assert.deepEqual(recurrenceSlots(single,[],1405),[{month:1,week:2}]);
+ assert.deepEqual(recurrenceSlots(single,[],1406),[]);
+ assert.deepEqual(initialRecurrence({slots:[],recurrence:single,sourcePeriodSuggestion:{unit:'month',interval:10}},'2026-03-21'),single);
+ const pattern=[{month:1,week:1}];
+ const changed=toggleWeek(single,1405,1,1,pattern);
+ assert.deepEqual(recurrenceSlots(changed,pattern,1405),[{month:1,week:2}]);
+ assert.deepEqual(recurrenceSlots(changed,pattern,1406),pattern);
+});
+test('day schedule moves a single visit to Saturday without shifting later dates',()=>{
+ const base={mode:'source-period',unit:'day',interval:15,anchorDate:'2026-03-21'};
+ const moved=toggleWeek(toggleWeek(base,1405,1,1),1405,1,2);
+ assert.deepEqual(recurrenceSlots(moved,[],1405).slice(0,3).map(s=>s.startDate),['2026-03-28','2026-04-05','2026-04-20']);
+ assert.deepEqual(recurrenceSlots(moved,[],1406),recurrenceSlots(base,[],1406));
+});
+test('weekly selection toggles off even when a changed base agrees with an existing exception',()=>{
+ const changed={...monthly,interval:1,week:2,overrides:[{year:1405,month:7,week:2,selected:true}]};
+ const toggled=toggleWeek(changed,1405,7,2);
+ assert.equal(recurrenceSlots(toggled,[],1405).some(s=>s.month===7&&s.week===2),false);
+});
+
+test('custom three-week templates are distinguished from weekly inspections',()=>{
+ const custom=formPeriodGroup({periodClass:'weekly',period:'هر ۳ هفته'});
+ assert.equal(custom.label,'هر ۳ هفته');
+ assert.notEqual(custom.key,formPeriodGroup({periodClass:'weekly'}).key);
 });

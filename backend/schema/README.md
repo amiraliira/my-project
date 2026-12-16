@@ -2,7 +2,7 @@
 
 [Project README](../../README.md) · [Backend](../README.md) · [Optional OEE](../oee/README.md)
 
-The backend **PAK 2.0.0rc13, package revision 3** requires **core schema 13**.
+The backend **PAK 2.0.0rc13, package revision 5** requires **core schema 13**.
 Optional OEE uses module version **1**.
 
 After a verified backup, run the migration from your current core version to **13**. If the current database already uses core 12, run only [12 to 13](#core-12-to-13). The database owner runs migrations explicitly. Existing report categories, passwords, issued PM identities, archives and installed OEE data are preserved.
@@ -343,7 +343,7 @@ imports PM files, migrates data or changes a password. Interpret the result:
 
 Keep the diagnostic output private when it contains installation details. Then
 use the [foreground startup and health check](../README.md#4-start-in-the-foreground).
-For this delivery, expect **2.0.0rc13, revision 3, API 8 and core schema 13**;
+For this delivery, expect **2.0.0rc13, revision 5, API 8 and core schema 13**;
 rc12/API 7/core 10 output identifies an older backend. Successful startup and the
 matching health response remain required after the read-only diagnostic.
 

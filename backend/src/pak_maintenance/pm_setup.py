@@ -1,6 +1,6 @@
 """Explicit chief activation with a durable idempotency claim and no backlog loss."""
 from copy import deepcopy
-from datetime import datetime,timezone,timedelta
+from datetime import date,datetime,timezone,timedelta
 import hashlib
 import uuid
 from .common import ApiError
@@ -32,6 +32,7 @@ class PmSetupService:
             assets={a["code"]:a for a in referenced};asset_ids={a["id"] for a in referenced}
             for row, template in templates:
                 plan=parse(row["body"]);confirmed=row["mapping_confirmed"]==1;active=row["active"]==1;reasons=[];codes=info.member_codes(template);asset_id=row.get("asset_id")
+                missing_codes = [code for code in (declared_group_members(template) or codes) if code not in assets]
                 if not confirmed:
                     if row["mapping_status"]!="verified" or template.get("issues") or template.get("unresolvedAssetMembers"):reasons.append("تطبیق اصل برگه و تقویم باید بررسی شود.")
                     meta=info.metadata(template)
@@ -46,7 +47,7 @@ class PmSetupService:
                     if declared is not None:
                         member_ids = {assets[code]["id"] for code in declared if code in assets}
                         if not declared or any(code not in assets for code in declared):
-                            reasons.append("فهرست کامل تجهیزات برگهٔ گروهی در شناسنامه تعیین نشده است.")
+                            reasons.append("تجهیزات گروهی در شناسنامه غیرفعال یا ناموجود است. " + "، ".join(missing_codes) if missing_codes else "فهرست تجهیزات گروهی خالی است.")
                         elif asset_id not in member_ids:
                             reasons.append("تجهیز مرجع باید عضو فهرست تجهیزات برگهٔ گروهی باشد.")
                 owner=row.get("supervisor_id");owner_name=None
@@ -58,16 +59,16 @@ class PmSetupService:
                     recurrence = None
                     reasons.append(str(error))
                 periodic = recurrence is not None and recurrence["mode"] == "source-period"
-                calendar_only = periodic and recurrence["meterPolicy"] == "calendar-only"
+                calendar_only = recurrence is not None and recurrence.get("meterPolicy") == "calendar-only"
                 if info.period(template).meter_hours is not None and (not confirmed or not calendar_only):
                     reasons.append("مبنای برگهٔ دارای ساعت دستگاه باید توسط رئیس تعیین شود.")
                 elif periodic and not calendar_only:
                     reasons.append("موتور ساعت دستگاه هنوز فعال نیست؛ مبنای تقویمی باید صریح توسط رئیس انتخاب شود.")
-                if recurrence is not None and not periodic and (template.get("calendarEligible") is False or plan.get("calendarEligible") is False):
+                if recurrence is not None and not periodic and not (confirmed and calendar_only) and (template.get("calendarEligible") is False or plan.get("calendarEligible") is False):
                     reasons.append("مبنای تقویمی این برگه هنوز تأیید نشده است.")
                 reasons+=schedule.non_calendar_blockers(template)
                 slots = plan.get("slots", [])
-                if recurrence is not None and not periodic and not slots:reasons.append("هفتهٔ انجام در تقویم تعیین نشده است.")
+                if recurrence is not None and not periodic and not schedule.has_manual_weeks(slots, recurrence, date.fromisoformat(row["start_date"])):reasons.append("هفتهٔ انجام در تقویم تعیین نشده است.")
                 invalid = not isinstance(slots, list) or len(slots) > 48 or any(
                     not isinstance(slot, dict) or type(slot.get("month")) is not int or type(slot.get("week")) is not int
                     or not 1 <= slot["month"] <= 12 or not 1 <= slot["week"] <= 4 for slot in slots
@@ -75,16 +76,16 @@ class PmSetupService:
                 if not invalid:
                     invalid = len({(slot["month"], slot["week"]) for slot in slots}) != len(slots)
                 if invalid:reasons.append("نوبت‌های تقویم معتبر نیستند.")
-                due=0
+                open_starts=[]
                 if recurrence is not None and not invalid:
                     schedule_plan = dict(slots=slots, recurrence=recurrence)
                     for back in (0,1):
                         sy,sm=(year,month-back) if month-back>0 else (year-1,12)
                         if sy<1:continue
-                        for slot in schedule.slots_for_month(schedule_plan,sy,sm):
-                            window=cal.get_week(sy,sm,slot.ordinal)
-                            due+=window.start_date<=today<window.end_exclusive_date
-                items.append(dict(planId=row["id"],templateId=row["template_id"],version=row["version"],title=row["template_title"],hall=row["hall"],specialty=row["specialty"],period=row["template_period"],ready=not reasons,active=active,mappingConfirmed=confirmed,assetId=asset_id,supervisorId=owner,supervisorName=owner_name,slots=deepcopy(slots) if isinstance(slots, list) else [],recurrence=recurrence or dict(mode="annual-slots"),startDate=row["start_date"],dueThisWeek=due,blockedReasons=list(dict.fromkeys(reasons))))
+                        for window in schedule.windows_for_month(schedule_plan,sy,sm):
+                            if date.fromisoformat(row["start_date"]) <= window.start_date <= today < window.end_exclusive_date:
+                                open_starts.append(window.start_date.isoformat())
+                items.append(dict(planId=row["id"],templateId=row["template_id"],version=row["version"],title=row["template_title"],hall=row["hall"],specialty=row["specialty"],period=row["template_period"],periodInfo=info.period(template).json(),missingMemberCodes=missing_codes if not confirmed or declared_group_members(template) is not None else [],ready=not reasons,active=active,mappingConfirmed=confirmed,assetId=asset_id,supervisorId=owner,supervisorName=owner_name,slots=deepcopy(slots) if isinstance(slots, list) else [],recurrence=recurrence or dict(mode="annual-slots"),startDate=row["start_date"],dueThisWeek=len(open_starts),openVisitStarts=sorted(open_starts),blockedReasons=list(dict.fromkeys(reasons))))
             occurrences=c.scalar("SELECT COUNT(*) FROM pm_weekly_occurrences")
             return dict(today=today.isoformat(),currentWeekStart=(today-timedelta(days=(today.weekday()-5)%7)).isoformat(),defaultStartDate=today.isoformat(),workerEnabled=self._enabled(),summary=dict(total=len(items),active=sum(i["active"] for i in items),ready=sum(i["ready"] and not i["active"] for i in items),readyDueThisWeek=sum(i["dueThisWeek"] for i in items if i["ready"] and not i["active"]),needsReview=sum(not i["ready"] for i in items),issued=occurrences),items=items)
 
@@ -125,7 +126,7 @@ class PmSetupService:
                 candidate=candidates.get(id)
                 if not candidate or candidate.get("ready") is not True:raise ApiError(409,"این برنامه به تعیین تکلیف برگه، تجهیز یا موعد نیاز دارد.")
                 if current["active"]:raise ApiError(409,"برنامه از قبل فعال است.")
-                payload=dict(version=current["version"],reason=reason,assetId=candidate["assetId"],supervisorId=candidate["supervisorId"],startDate=start.isoformat(),slots=current.get("slots",[]),recurrence=current.get("recurrence") or dict(mode="annual-slots"),active=True,mappingConfirmed=True,issueFromDate=floor,setupRequestKey=request_key,setupPayloadHash=hash)
+                payload=dict(version=current["version"],reason=reason,assetId=candidate["assetId"],supervisorId=candidate["supervisorId"],startDate=max(start.isoformat(),candidate["startDate"]),slots=current.get("slots",[]),recurrence=current.get("recurrence") or dict(mode="annual-slots"),active=True,mappingConfirmed=True,issueFromDate=max(floor,candidate["startDate"]),setupRequestKey=request_key,setupPayloadHash=hash)
                 self.pm.edit_plan(user,id,payload,instant);activated+=1;results.append(dict(id=id,status="activated"))
             except ApiError as ex:
                 raced=None

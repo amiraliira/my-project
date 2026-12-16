@@ -1,7 +1,7 @@
 {
   "applicationVersion": "2.0.0-rc.13",
-  "packageRevision": 3,
-  "updateDate": "2026-12-02",
+  "packageRevision": 5,
+  "updateDate": "2026-12-14",
   "apiVersion": 8,
   "coreSchemaVersion": 13,
   "optionalOeeSchemaVersion": 1,
@@ -30,14 +30,14 @@
     "postgresql-upgrade-12-to-13.sql"
   ],
   "entryPoint": "README.md",
-  "verification": "Local PostgreSQL, frontend build, and browser checks",
+  "verification": "Selected local PostgreSQL PM and API tests, frontend suite and build, browser workflows on simulated API responses",
   "gzipPairsVerified": 31,
   "builtFontsVerified": [
     "frontend/dist/assets/Vazirmatn-Regular-CtGL0YI-.woff2",
     "frontend/dist/assets/Vazirmatn-Medium-D86t5Axy.woff2",
     "frontend/dist/assets/Vazirmatn-SemiBold-26ZP1ILp.woff2"
   ],
-  "scope": "Configurable maintenance locations and equipment lifecycle, offsite work reports, persisted report locations, and PM setup confirmation",
+  "scope": "PM design, exact day schedules, annual and one-year week edits, supervisor inbox delivery, text visit results and read-only PM diagnosis. Includes rc13 revision 3 and 4 changes.",
   "requiredCapabilities": [
     "em-downtime-drilldown",
     "pm-responsibility-cross-team",
@@ -45,6 +45,8 @@
     "activity-reporting-v1",
     "personnel-activity-drilldown",
     "pm-routing-review",
-    "maintenance-locations-v1"
+    "maintenance-locations-v1",
+    "pm-exact-days-v1",
+    "pm-year-weeks-v1"
   ]
 }

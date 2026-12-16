@@ -3,7 +3,6 @@ from copy import deepcopy
 from decimal import Decimal
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 
 from pak_maintenance.common import ApiError, User, dumps, loads
 from pak_maintenance.database import Database, SchemaMismatchError
@@ -248,26 +247,43 @@ class RoutingSchemaUpgradePostgresqlTests(unittest.TestCase):
 
     def test_existing_core10_archive_can_be_corrected_without_forging_legacy_metadata(self):
         from pak_maintenance import pm_archive
-        fixture = SimpleNamespace(db=self.runtime)
+        # Generate the submission through the current application, which needs
+        # assets.active (schema 13). Project just the historical columns into
+        # schema 10, with all its original integrity guards still enabled.
+        current, _ = fresh_database(self, prefix='pmhistory')
+        fixture = SimpleNamespace(db=Database(current))
         seed_team_entities(fixture)
-        # Reuse the same real API scenario, with the original same-team role.
         for method in ('plan','issue','submit'):
             setattr(fixture,method,getattr(EnergyWorkflowScenarios,method).__get__(fixture))
         fixture.assertEqual = self.assertEqual
         _,_,identifier = fixture.issue()
-        insert = pm_archive._insert
-        def insert_legacy(connection, record):
-            body = loads(record['body']);body.pop('responsibility',None);record['body']=dumps(body)
-            return insert(connection,record)
-        with patch('pak_maintenance.pm_archive._insert',side_effect=insert_legacy):
-            submitted = fixture.submit(identifier,'utilities','utility-tech')
+        submitted = fixture.submit(identifier,'utilities','utility-tech')
+        with fixture.db.transaction(write=False) as source, self.runtime.transaction() as dest:
+            for table in ('users', 'assets', 'parts', 'pm_templates', 'pm_template_revisions',
+                          'pm_weekly_plans', 'pm_plan_revisions', 'orders', 'participants', 'order_parts',
+                          'participant_grading_policies', 'pm_weekly_occurrences', 'pm_weekly_assets'):
+                for row in source.query(f'SELECT to_jsonb(t)::text AS doc FROM {table} t'):
+                    dest.execute(f'INSERT INTO {table} SELECT * FROM jsonb_populate_record(NULL::{table},CAST(:doc AS jsonb))',row)
+            record = source.one('SELECT * FROM pm_submission_archive WHERE order_id=:id',dict(id=identifier))
+            body = loads(record['body'])
+            body.pop('responsibility',None)
+            record['body'] = dumps(body)
+            pm_archive._insert(dest,record)
         before = self.snapshot()
         upgrade_postgresql_v10(self.owner,runtime_user=self.config.user)
         self.assertEqual(self.snapshot(),before)
         with self.runtime.transaction(write=False) as c:
             original = c.one('SELECT * FROM pm_submission_archive WHERE order_id=:id',dict(id=identifier))
         self.assertNotIn('responsibility',loads(original['body']))
-        corrected = fixture.work.review_correct(fixture.users['utilities'],identifier,dict(version=submitted['version'],
+        # Only run the current correction service on its supported schema.
+        for script in ('postgresql-upgrade-11-to-12.sql','postgresql-upgrade-12-to-13.sql'):
+            with self.owner.transaction() as c:
+                c.execute("SELECT set_config('pak.runtime_user',:role,true)",dict(role=self.config.user))
+                c.raw.execute((ROOT/'schema'/script).read_text(encoding='utf-8-sig'))
+        self.runtime.verify_schema()
+        work = WorkService(self.runtime)
+        work.pm_service = PmService(self.runtime,work)
+        corrected = work.review_correct(fixture.users['utilities'],identifier,dict(version=submitted['version'],
             reason='اصلاح مستند قدیمی پس از ارتقا',endTime='10:00',
             participants=[dict(personId='utility-tech',minutes=120)],
             grades=[dict(personId='utility-tech',coefficient=2)]))

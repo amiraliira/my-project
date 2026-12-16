@@ -1,8 +1,10 @@
 # PAK Maintenance
 
-PAK **2.0.0-rc.13, delivery revision 3** adds configurable maintenance locations, equipment archiving and offsite work reports.
+PAK **2.0.0-rc.13, delivery revision 5** adds PM design with custom intervals, exact 15-day and 45-day schedules, single-year week changes, supervisor delivery checks and text inspection results. It includes the revision 3 location, equipment and reporting changes.
 
-For an existing installation, start with the [deployment guide](deploy/README.md#update-the-working-installation). It covers the exact GitHub revision, backup, schema check, backend switch and frontend publication in order.
+**Updating from revision 3 on core schema 13?** Use the [revision 5 deployment steps](deploy/README.md#updating-from-rc13-revision-3). There are no new dependency pins or schema migrations. Install the matching backend and UI. Existing PM plans keep their current rules until an authorized user changes them. See [PM schedules and weeks](docs/features.md#schedule-a-pm-form).
+
+For an existing installation, start with the [deployment guide](deploy/README.md#update-the-working-installation). It covers source verification, backup, schema check, backend switch and frontend publication in order.
 
 ## Choose your task
 
@@ -64,6 +66,6 @@ cd "$HOME/Desktop/PAK-Project"
 python3 -B tools/verify_source.py
 ```
 
-Expect JSON with `successful: true` and `handoffRevision: 3`. If verification reports a missing file or checksum mismatch, extract a fresh copy of the full archive.
+Expect JSON with `successful: true` and `handoffRevision: 5`. If verification reports a missing file or checksum mismatch, extract a fresh copy of the full archive.
 
 Obtain the complete project from GitHub at the agreed commit or use its matching release ZIP. Preserve exact filenames, including `__init__.py`, `.gitignore`, `.gitattributes` and `.env.example`.

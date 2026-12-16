@@ -87,10 +87,34 @@ export function SourceCellText({ cell }: { cell: PmCell }) {
  if (!paragraphs?.length || !originalUnchanged) return <span dir="auto"><PmSourceText text={cell.text}/></span>;
  return <div className="pm-cell-paragraphs">{paragraphs.map((paragraph, index) => <p key={index} dir={paragraph.paragraphBidiDefined ? paragraph.textDirection || 'auto' : 'auto'} style={{ textAlign: paragraph.alignment === 'both' || paragraph.alignment === 'justify' ? 'justify' : paragraph.alignment }}>{paragraph.text ? <PmSourceText text={paragraph.text}/> : <br/>}</p>)}</div>;
 }
-/** Reused by the execution page: only source result cells become editable. */
-export function PmSheetView({ sheet, results, onResults }: { sheet: PmSheet; results: Record<string, string>; onResults?: (results: Record<string, string>) => void }) {
- const resultNumbers=new Map(sheet.tables.flatMap(t=>t.rows.flatMap(r=>r.cells.filter(c=>c.editable))).map((c,i)=>[c.id,i+1]));
- return <div className="pm-detail pm-paper"><SheetTables sheet={sheet} renderCell={cell => cell.editable ? onResults ? <textarea className="pm-result-input" dir="auto" aria-label={cell.sourceRef?.row?'نتیجهٔ بازدید ردیف '+num(cell.sourceRef.row,0)+' ستون '+num(cell.sourceRef.column??cell.sourceRef.cell??1,0):'نتیجهٔ بازدید '+num(resultNumbers.get(cell.id)||1,0)} value={results[cell.id] ?? ''} maxLength={2000} onChange={event => onResults({ ...results, [cell.id]: event.target.value })}/> : results[cell.id] !== undefined ? <span dir="auto"><PmSourceText text={results[cell.id]}/></span> : <SourceCellText cell={cell}/> : <SourceCellText cell={cell}/>}/></div>;
+// Some imported sheets carry a score instruction in the inspection heading.
+// Replace only that heading in the editor. The original, readings and archive stay literal.
+function legacyResultHeading(cell: PmCell) {
+ if (cell.activity || cell.editable) return false;
+ const label = (cell.text || '').replace(/[\u200c\u0654\s:،().\[\]]/g, '').replace(/ي/g, 'ی');
+ return /^(?:نتیجه(?:بازدید)?(?:نمره|امتیاز)?|نمرهبازدید|امتیازبازدید)(?:از)?(?:[0۰٠]|صفر)(?:تا|الی|[-–—])(?:[1۱١][0۰٠]|ده)$/.test(label);
+}
+
+/** Only the issued form's result cells accept technician observations. */
+export function PmSheetView({ sheet, results, onResults, preserveOriginalHeadings = false }: { sheet: PmSheet; preserveOriginalHeadings?: boolean; results: Record<string, string>; onResults?: (results: Record<string, string>) => void }) {
+ const resultNumbers = new Map(sheet.tables.flatMap(t => t.rows.flatMap(r => r.cells.filter(c => c.editable))).map((c, i) => [c.id, i + 1]));
+ function renderCell(cell: PmCell) {
+  if (!cell.editable) {
+   if (!preserveOriginalHeadings && legacyResultHeading(cell)) return <span>نتیجهٔ بازدید</span>;
+   return <SourceCellText cell={cell}/>;
+  }
+  const value = String(results[cell.id] ?? '');
+  if (!onResults) {
+   return results[cell.id] == null ? <SourceCellText cell={cell}/> : <span dir="auto"><PmSourceText text={value}/></span>;
+  }
+  const label = cell.sourceRef?.row
+   ? 'نتیجهٔ بازدید ردیف ' + num(cell.sourceRef.row, 0) + ' ستون ' + num(cell.sourceRef.column ?? cell.sourceRef.cell ?? 1, 0)
+   : 'نتیجهٔ بازدید ' + num(resultNumbers.get(cell.id) || 1, 0);
+  return <textarea className="pm-result-input" dir="auto" inputMode="text" rows={2} aria-label={label}
+   placeholder="نتیجه را بنویسید" value={value} maxLength={2000}
+   onChange={event => onResults({ ...results, [cell.id]: event.target.value })}/>;
+ }
+ return <div className="pm-detail pm-paper"><SheetTables sheet={sheet} renderCell={renderCell}/></div>;
 }
 
 const monthNames = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];

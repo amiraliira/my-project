@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from .common import ApiError, dumps, loads
 from .permissions import may_view_pm_archive
+from .pm_form_info import execution_sheet
 
 
 ARCHIVE_COLUMNS = ("id order_id workflow_revision template_id template_version plan_id plan_version asset_id performer_id supervisor_id submitted_by number title hall asset_code asset_name performer_name specialty work_date executed_at submitted_at body body_sha256 evidence_source").split()
@@ -203,7 +204,7 @@ class PmArchiveService:
             revisions_total = c.scalar("SELECT COUNT(*) FROM pm_submission_archive WHERE order_id=:order", args)
             entry = self._summary(row)
             entry.update(submittedByName=snapshot.get("submittedByName"), **{key:snapshot.get("execution", {}).get(key) for key in ("startTime", "endTime", "durationMinutes")})
-            result = dict(entry=entry, sheet=sheet, results=snapshot.get("results", {}),
+            result = dict(entry=entry, sheet=execution_sheet(sheet), results=snapshot.get("results", {}),
                 execution=snapshot.get("execution", {}), window=snapshot.get("window"), responsibility=snapshot.get("responsibility"),
                 correction=snapshot.get("correction"), provenance=snapshot.get("provenance"),
                 equipmentMembers=snapshot.get("equipmentMembers", []), approvals=approvals,

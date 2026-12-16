@@ -109,3 +109,36 @@ test('a late preview response cannot restore review after a subsequent edit',asy
  assert.equal(view.button('ثبت نسخهٔ جدید فعالیت‌ها').props.disabled,true);
  assert.doesNotMatch(renderToStaticMarkup(view.render()),/پیش‌نمایش کامل برگه · نسخهٔ/);
 });
+
+test('technician observations use plain text and leave the source and measurement instructions intact', async () => {
+ const {PmSheetView}=await import(libraryUrl);
+ const sheet={tables:[{id:'review',rows:[
+  {id:'head',cells:[cell('label','نتیجهٔ بازدید (نمره ۰ تا ۱۰)'),cell('unit','فشار مجاز ۰ تا ۱۰ بار')]},
+  {id:'activity',cells:[cell('observation','',{editable:true}),cell('procedure','کنترل فشار',{activity:true})]},
+ ]}]};
+ const original=structuredClone(sheet), results={observation:'۰',other:'سالم'};
+ let updated;
+ const view=PmSheetView({sheet,results,onResults:next=>{updated=next;}});
+ const html=renderToStaticMarkup(view);
+ assert.match(html,/نتیجهٔ بازدید/);
+ assert.match(html,/فشار مجاز ۰ تا ۱۰ بار/);
+ assert.doesNotMatch(html,/نمره|type="number"|<select/);
+ assert.match(html,/<textarea[^>]+inputMode="text"[^>]+placeholder="نتیجه را بنویسید"[^>]+>۰<\/textarea>/i);
+ const table=nodes(view).find(n=>n.props?.renderCell);
+ const editor=table.props.renderCell(sheet.tables[0].rows[1].cells[0]);
+ assert.equal(editor.props.maxLength,2000);
+ const value='فشار ۱۲ بار اندازه‌گیری شد.\nتعمیر انجام شد <script>';
+ editor.props.onChange({target:{value}});
+ assert.deepEqual(updated,{observation:value,other:'سالم'});
+ assert.deepEqual(sheet,original);
+ assert.equal(results.observation,'۰');
+ const review=renderToStaticMarkup(PmSheetView({sheet,results:updated}));
+ assert.doesNotMatch(review,/نمره ۰ تا ۱۰/);
+ assert.match(review,/فشار مجاز ۰ تا ۱۰ بار/);
+ const archive=renderToStaticMarkup(PmSheetView({sheet,results:updated,preserveOriginalHeadings:true}));
+ assert.match(archive,/نمره ۰ تا ۱۰/);
+ assert.match(archive,/فشار ۱۲ بار اندازه‌گیری شد\.\nتعمیر انجام شد &lt;script&gt;/);
+ assert.doesNotMatch(archive,/<textarea|<script>/);
+ const numeric=renderToStaticMarkup(PmSheetView({sheet,results:{observation:0}}));
+ assert.match(numeric,/>0<\/span>/);
+});

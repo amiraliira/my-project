@@ -9,6 +9,52 @@ def cells(template):
     return (cell for table in template.get("tables",[]) for row in table.get("rows",[]) for cell in row.get("cells",[]) if isinstance(cell,dict))
 
 
+def execution_sheet(template):
+    """Project per-task results for lubrication forms without answer cells.
+
+    The source revision and its downloaded file stay intact. Coordinates in
+    the frozen revision keep the same answer keys across drafts and archives,
+    including repeated tasks on different pieces of equipment.
+    """
+    if template.get("formKind") != "lubrication" or any(c.get("editable") for c in cells(template)):
+        return template
+
+    def field(identifier, text, *, editable=False):
+        return dict(id=identifier, text=text, editable=editable, activity=False, colSpan=1)
+
+    prefix = "lubrication-results-v1"
+    rows = [dict(id=prefix + "-header", cells=[
+        field(prefix + "-task", "دستگاه و فعالیت روانکاری"),
+        field(prefix + "-result", "نتیجهٔ انجام کار"),
+    ])]
+    for t, table in enumerate(template.get("tables", []), 1):
+        source_rows = table.get("rows", [])
+        if not source_rows:
+            continue
+        headings = [c.get("text", "").strip() for c in source_rows[0].get("cells", [])]
+        has_equipment = headings[-2:] == ["نام دستگاه", "کد دستگاه"]
+        for r, source_row in enumerate(source_rows, 1):
+            entries = source_row.get("cells", [])
+            for col, activity in enumerate(entries, 1):
+                if activity.get("activity") is not True or not (activity.get("text") or "").strip():
+                    continue
+                key = f"{prefix}-{t}-{r}-{col}"
+                labels = [f"جدول {t}، ردیف {r}"]
+                if has_equipment and col <= len(entries) - 2:
+                    labels.extend(c["text"] for c in reversed(entries[-2:]) if c.get("text"))
+                labels.append(activity["text"])
+                rows.append(dict(id=key + "-row", cells=[
+                    field(key + "-label", " · ".join(labels)), field(key, "", editable=True),
+                ]))
+    if len(rows) == 1:
+        return template
+    answers = dict(id=prefix, direction="rtl", rows=rows)
+    sheet = dict(template, tables=[*template["tables"], answers])
+    if template.get("bodyBlocks"):
+        sheet["bodyBlocks"] = [*template["bodyBlocks"], dict(type="table", id=prefix + "-block", tableId=prefix)]
+    return sheet
+
+
 def lookup_assets(c,codes=(),ids=(),*,active_only=False):
     """Fetch only referenced members, in portable bounded parameter batches."""
     found={}

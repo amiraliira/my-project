@@ -42,3 +42,44 @@
 @media(max-width:1100px){.pm-forms-filters{grid-template-columns:repeat(3,minmax(0,1fr))}.pm-forms-filters .search{grid-column:1/-1}.pm-form-column-head,.pm-form-card{grid-template-columns:minmax(110px,1fr) minmax(160px,1.4fr) 68px minmax(88px,.8fr) minmax(95px,.9fr) 115px;gap:10px;padding-left:14px;padding-right:14px}.pm-forms-groups{padding:18px 15px}}
 @media(max-width:900px){.pm-form-column-head{display:none}.pm-form-card{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:13px 18px;padding:17px}.pm-form-card>div>small{display:block;color:#96b7c8;font-size:10px;margin-bottom:4px}.pm-form-title{grid-column:1/-1;grid-row:1}.pm-form-device{grid-column:1/-1}.pm-form-actions{grid-column:1/-1;display:flex}.pm-form-actions .button{flex:1;white-space:normal}.pm-form-program{grid-column:1/-1;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.pm-form-program>span{margin-top:0}.pm-form-program>small{width:100%}.pm-forms-count p{flex-basis:100%;order:3}}
 @media(max-width:600px){.pm-forms-intro{padding:17px 13px 10px;align-items:flex-start}.pm-forms-intro h2{font-size:16px}.pm-forms-intro p{font-size:11px}.pm-forms-intro .button{padding:8px;white-space:nowrap;font-size:10px}.pm-forms-filters{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 13px 16px;gap:11px}.pm-forms-filters>label:last-child{grid-column:1/-1}.pm-forms-filters select{font-size:16px}.pm-forms-filters .search input{font-size:16px}.pm-family-shortcuts{padding:0 13px 14px;gap:6px}.pm-family-shortcuts button{font-size:10px;padding:6px 10px}.pm-forms-count{padding:12px 13px;gap:8px}.pm-forms-count p{font-size:10px}.pm-forms-groups{padding:15px 10px;gap:16px}.pm-hall-group>header{padding:13px}.pm-hall-group h3{font-size:13px}.pm-period-group>h4{padding:11px 13px}.pm-form-card{padding:14px 13px;gap:11px}.pm-form-actions .button{font-size:11px}.pm-detail .pm-first-visit-fields{grid-template-columns:1fr}.pm-group-roster{padding:13px}.pm-group-roster textarea{font-size:16px}.pm-member-chips{max-height:160px;overflow:auto}}
+
+/* Day intervals and edits to a single calendar year */
+.pm-exact-head,.pm-schedule-row,.pm-year-select,.pm-exact-dates,.pm-edit-dates .pm-year-select{
+ display:flex;flex-wrap:wrap;align-items:center;gap:10px
+}
+.pm-exact-head{gap:20px}
+.pm-exact-head>*{min-width:0;flex:1 1 270px}
+.pm-exact-head p,.pm-chief-editor .pm-first-visit>p{font-size:13px;line-height:1.9;margin:6px 0}
+.pm-exact-dates b{padding:5px 12px;border-radius:6px;background:#e1effa;color:#1f5477;font-size:13px}
+.pm-schedule-row{justify-content:space-between}
+.pm-exact-year{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:7px;margin:10px auto}
+.pm-exact-year>div{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:13px;padding:8px;
+ border:1px solid #ccdfed;border-radius:7px}
+.pm-edit-dates .pm-calendar-edit button{gap:6px}
+.pm-edit-dates .pm-calendar-edit button.adjusted{box-shadow:inset 0 0 0 2px #24868b}
+.pm-edit-dates .pm-calendar-edit button:disabled{opacity:.52}
+.pm-edit-dates .pm-calendar-edit-wrap{margin-top:8px}
+.pm-calendar-consent{padding:10px 0;line-height:1.9}
+.pm-edit-dates summary{cursor:pointer;font-weight:600}
+body.pak-enterprise .management-shell .pm-chief-editor .pm-edit-dates .pm-calendar-edit button.selected{background:#23608b;color:#fff}
+body.pak-enterprise .management-shell .pm-chief-editor .pm-exact-head p,
+body.pak-enterprise .management-shell .pm-chief-editor .pm-section-note,
+body.pak-enterprise .management-shell .pm-setup-blocked .pm-retired-row p{color:#405e74}
+@media(max-width:600px){
+ .pm-edit-dates .pm-calendar-edit{min-width:305px}
+ .pm-edit-dates .pm-calendar-edit th:first-child{width:72px}
+ .pm-edit-dates .pm-calendar-edit :is(th,td){padding:3px;font-size:11px}
+ .pm-edit-dates .pm-calendar-edit button{min-height:40px;gap:1px}
+}
+
+body.pak-enterprise .management-shell .pm-chief-editor details.pm-source-details>summary,
+body.pak-enterprise .management-shell details.pm-setup-blocked>summary{color:#23587d}
+body.pak-enterprise .management-shell .pm-chief-editor .pm-edit-dates>summary{font-size:14px;color:#164b72}
+body.pak-enterprise .management-shell .pm-chief-editor .pm-edit-dates .pm-calendar-edit button.adjusted{box-shadow:inset 0 0 0 2px #cd8b16}
+
+.pm-visit-preview{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin-block:12px}
+.pm-visit-preview .pm-exact-dates{margin:0}
+.pm-visit-preview p{flex-basis:100%}
+.pm-week-mode{display:flex;align-items:center;padding:3px;gap:3px;background:rgba(95,143,184,.12);border-radius:8px}
+.pm-week-mode button{font:inherit;font-size:12px;cursor:pointer;background:transparent;color:inherit;padding:6px 12px;border:0;border-radius:6px}
+.pm-week-mode button[aria-pressed=true]{color:white;background:#23608b}

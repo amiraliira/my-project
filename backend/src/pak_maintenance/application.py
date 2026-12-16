@@ -7,6 +7,7 @@ configures the server, or falls back from PostgreSQL to SQLite.
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 import logging
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from .configuration import AppConfig
 from .database import Database, DatabaseDependencyError
 from .http_security import InternalOnlyMiddleware
 from .network_policy import validate_file_path
+from . import pm_calendar
 
 _log = logging.getLogger("pak_maintenance")
 
@@ -103,24 +105,47 @@ def compose(config):
 
 class Scheduler:
     """Serial software scheduler; occurrence keys also prevent cross-process duplication."""
+    # Each transaction scans at most 25 plans and emits at most 100 visits.
+    # Drain normal plant-wide due dates in one pass, bounding exceptional catch-up.
+    PM_BATCHES_PER_TICK = 50
+
     def __init__(self, services, enabled=True):
         self.services, self.enabled = services, enabled
         self._stop = asyncio.Event()
 
-    def tick(self):
-        if not self.enabled:
+    def tick(self, instant=None):
+        if not self.enabled or self._stop.is_set():
             return 0
-        return self.services.pm.generate() + self.services.work.generate_pm()
+        instant = instant or datetime.now(timezone.utc)
+        issued = 0
+        for _ in range(self.PM_BATCHES_PER_TICK):
+            if self._stop.is_set() or not self.services.pm.has_due(instant):
+                break
+            # A scan can advance 25 cursors without issuing any visits. There
+            # may still be a due visit in the next batch.
+            issued += self.services.pm.generate(instant)
+        if not self._stop.is_set():
+            issued += self.services.work.generate_pm()
+        return issued
+
+    @staticmethod
+    def _next_delay(started, finished):
+        # Wake for Tehran midnight even when the previous scan took a while.
+        tomorrow = pm_calendar.tehran_date(started) + timedelta(days=1)
+        until_midnight = (pm_calendar.utc_boundary(tomorrow) - finished).total_seconds()
+        return min(60, max(0, until_midnight))
 
     async def run(self):
         while not self._stop.is_set():
+            started = datetime.now(timezone.utc)
             try:
-                await asyncio.to_thread(self.tick)
+                await asyncio.to_thread(self.tick, started)
             except Exception as error:
                 # Avoid credentials, personal fields and SQL parameters in logs.
                 _log.error("PM scheduler failed (%s)", type(error).__name__)
             try:
-                await asyncio.wait_for(self._stop.wait(), timeout=60)
+                delay = self._next_delay(started, datetime.now(timezone.utc))
+                await asyncio.wait_for(self._stop.wait(), timeout=delay)
             except TimeoutError:
                 pass
 

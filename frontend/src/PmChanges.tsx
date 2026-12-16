@@ -54,5 +54,10 @@ function SlotsSummary({ slots }: { slots: unknown }) {
 function RecurrenceSummary({ recurrence }: { recurrence: unknown }) {
  if (!recurrence || typeof recurrence !== 'object') return <>تعیین نشده</>;
  const value = recurrence as Record<string, unknown>;
- return value.mode === 'source-period' ? <>هر {num(value.interval, 0)} {value.unit === 'week' ? 'هفته' : 'ماه'}؛ نخستین نوبت سال {num(value.anchorYear, 0)}، ماه {num(value.anchorMonth, 0)}، هفتهٔ {num(value.week, 0)}</> : <>نوبت‌های مشخص تقویم سالانه</>;
+ return <>
+  {value.mode!=='source-period'?<>هفته‌های مشخص تقویم سالانه{value.meterPolicy==='calendar-only'?' · مبنای تقویمی تأیید شده است':''}</>:
+   value.unit==='day'?<>هر {num(value.interval,0)} روز · اولین نوبت {dateFa(String(value.anchorDate))}</>:
+   <>هر {num(value.interval,0)} {value.unit==='week'?'هفته':'ماه'} · سال {num(value.anchorYear,0)}، ماه {pmMonths[Number(value.anchorMonth)-1]}، هفتهٔ {num(value.week,0)}</>}
+  {Array.isArray(value.overrides)&&value.overrides.map(item=><div key={[item.year,item.month,item.week].join('-')}>{num(item.year,0)}، {pmMonths[Number(item.month)-1]}، هفتهٔ {num(item.week,0)} · {item.selected?'افزودن':'حذف'}</div>)}
+ </>;
 }

@@ -25,7 +25,7 @@ Runtime data stays outside source and the public UI. Source replacement must pre
 
 ## Preserve rc12 data when updating to rc13
 
-The rc13 revision-2 source contains no replacement company database, real credentials or PM originals. Keep the working rc12 database and private files; use the [deployment gates](../../deploy/README.md#update-the-working-installation) for the coordinated update.
+The rc13 revision-5 source contains no replacement company database, real credentials or PM originals. Keep the working database and private files; use the [deployment gates](../../deploy/README.md#update-the-working-installation) for the coordinated update.
 
 1. Identify the configuration actually selected by the old process, including any `PAK_ENV_FILE` and exported overrides. Preserve that file and its approved settings. `backend.env` is **not** discovered automatically: select its absolute path explicitly. With no `PAK_ENV_FILE`, the legacy fallback is the active backend's `.env`.
 2. Before replacing an active backend folder containing `.env`, preserve a protected copy outside that source folder. Do not replace it with `.env.example`, reset an existing database password or print/upload the file. Follow the [configuration procedure](../../backend/README.md#2-select-the-private-configuration).

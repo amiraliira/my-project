@@ -6,9 +6,32 @@ This is the single update procedure for the reported Linux installation. An auth
 
 ## Update the working installation
 
-Release **2.0.0-rc.13, delivery revision 3** uses API **8**, core schema **13** and optional OEE **1**. Apply only the owner-run migrations required by the inspected schema. Deploy the backend and supplied frontend build from the same archive. Reuse the working database, private configuration, database roles and any installed OEE v1 module.
+Release **2.0.0-rc.13, delivery revision 5** uses API **8**, core schema **13** and optional OEE **1**. Apply only the owner-run migrations required by the inspected schema. Deploy the backend and supplied frontend build from the same archive. Reuse the working database, private configuration, database roles and any installed OEE v1 module.
 
 An installation already on core 12 runs only [12 to 13](../backend/schema/README.md#core-12-to-13) in gate 4.
+
+### Updating from rc13 revision 3
+
+Use the [seven steps below](#1-verify-the-exact-release-before-changing-the-installation). With a verified core **13**, skip all migration SQL in step 4. No new Python packages, Node installation, database resets, reimport of PM forms or OEE activation are required for this PM update. Keep the existing scheduler setting for normal operation. An existing OEE v1 installation stays in place.
+
+Before switching the active folders, you can inspect the existing database from the extracted revision 5 source. This command works with the private configuration used by the running installation. It only reads data.
+
+```bash
+cd "$HOME/Desktop/PAK-Project/backend" &&
+PAK_ENV_FILE="$HOME/Desktop/PAK-data/backend.env" "$HOME/Desktop/venv/bin/python" -B tools/diagnose_pm_setup.py --periods
+```
+
+Record the active, ready, blocked and issued counts. The first list gives the blocking reasons for each form. The second list identifies day intervals whose current execution rule differs from the original form. Some of these differences may be intentional. Run the same command after the switch, before re-enabling issuance. Compare counts while writers are paused. Keep this output private.
+
+After the switch, confirm the `pm-year-weeks-v1` and `pm-exact-days-v1` capabilities and revision **5**. Follow [PM scheduling](../docs/features.md#schedule-a-pm-form) to review specific plans. An older backend cannot interpret day rules or per-year week edits. Before saving new rules, rollback can use the previous matched source/UI on unchanged schema 13. After saving them, pause issuance and review the changed rules on revision 5 before considering any older code. Preserve new operational records.
+
+### Verify supervisor delivery after acceptance
+
+During validation, leave automatic issuance paused as described in steps 5–7. When the technical head has approved the plans, confirm that the private configuration used by the running service sets `PAK_SCHEDULING_ENABLED=true`. Restore the approved settings and restart the single backend after step 7. A paused worker will not issue future visits. Keep the process running. Starting the worker can catch up visits from approved dates.
+
+1. Run the diagnostic above and check the active count and worker setting. Compare the selected supervisor and first visit date with the approved plan.
+2. On a rehearsal installation, confirm that the supervisor sees no future work in advance. On the selected Saturday, check the PM list under **در مهلت انجام**. Test a calendar-day plan on its exact date as well. If a date was missed, check the pending queue including overdue sheets. Avoid reimporting forms.
+3. Restart the test backend and confirm that the same visit is still present exactly once. Record a text result, check the saved value and verify that employee grades are unaffected.
 
 ### What to install from rc12
 
@@ -39,7 +62,7 @@ Complete the seven gates below in order. A failed gate means **STOP**: keep the 
 
 ### 1. Verify the exact release before changing the installation
 
-Record the **full 40-character Git commit SHA** agreed for this delivery from its GitHub commit page. Obtain the complete checkout or ZIP for that commit into the separate release folder. Keep the active backend available for the staged switch in gate 5.
+For a packaged release, verify the supplied ZIP SHA-256 and extract its single `PAK-Project` directory into a fresh staging location. For a published Git release, record the **full 40-character Git commit SHA** agreed for this delivery and obtain that checkout. The previous revision 3 commit does not contain these changes. Keep the active backend available for the staged switch in gate 5.
 
 For a Git checkout, inspect its identity and local changes:
 
@@ -50,7 +73,7 @@ git rev-parse --verify HEAD
 git status --porcelain
 ```
 
-Expect repository `https://github.com/amiraliira/my-project`, the agreed full SHA, and no status output. For a ZIP, record the full source commit SHA and the checksum supplied with the handoff. Both the checkout and the extracted ZIP use the same source verification command below.
+Expect repository `https://github.com/amiraliira/my-project`, the agreed full SHA, and no status output. For a local ZIP, record its SHA-256 and package revision. Both the checkout and the extracted ZIP use the same source verification command below.
 
 Verify the complete release before editing it:
 
@@ -59,7 +82,7 @@ cd "$HOME/Desktop/PAK-Project"
 python3 -B tools/verify_source.py
 ```
 
-Expect exit code zero and JSON with `successful: true`, `applicationVersion: 2.0.0-rc.13` and `handoffRevision: 3`. This checks the matching frontend build as part of the delivery. **STOP** on a missing file, checksum mismatch, wrong revision or unreviewed local change; obtain a fresh complete copy of the agreed commit.
+Expect exit code zero and JSON with `successful: true`, `applicationVersion: 2.0.0-rc.13` and `handoffRevision: 5`. This checks the matching frontend build as part of the delivery. **STOP** on a missing file, checksum mismatch, wrong revision or unreviewed local change; obtain a fresh complete copy of the agreed commit.
 
 ### 2. Preserve private files and identify what is running
 
@@ -151,7 +174,7 @@ curl --fail --show-error \
   http://127.0.0.1:5187/api/health
 ```
 
-If the existing public origin uses HTTPS or another host, use that configured host and scheme in this diagnostic. Expect HTTP 200 JSON with `version: 2.0.0rc13`, `packageRevision: 3`, `apiVersion: 8`, `schemaVersion: 13`, and capabilities `personnel-activity-drilldown` and `pm-routing-review`.
+If the existing public origin uses HTTPS or another host, use that configured host and scheme in this diagnostic. Expect HTTP 200 JSON with `version: 2.0.0rc13`, `packageRevision: 5`, `apiVersion: 8`, `schemaVersion: 13`, and capabilities `pm-year-weeks-v1`, `pm-exact-days-v1`, `personnel-activity-drilldown` and `pm-routing-review`.
 
 After this passes, back up the existing UI and [publish this same release's supplied `frontend/dist/`](#publish-a-changed-frontend). Reuse the working proxy. From a client computer, check its public route:
 
@@ -172,13 +195,14 @@ First rehearse writes using generated data in a separate test installation. On t
 | Eligible teammates and review | Authorized teammate grades accept `0` to `3`, including zero; permitted time/part corrections and direct approval retain evidence |
 | Categories and charts | CM requires equipment; Assigned Work accepts a hall; category/date filters and clickable chart details agree with their reports |
 | Personnel activity | A person, then a hall, opens reports for the chosen period with matching participation minutes |
+| PM scheduling | Check both 15 and 45 days, the first date, manual weeks, single-year changes, calendar consent for mixed forms and the setup count after reloading. Check a lubrication result on the test database. |
 | PM ownership and forms | Review Abbaspour's actual assignments before selecting Mehrabi/Energy; review future plans and untouched open forms separately; test adding/removing activities and PDF export |
 | Parts import | A synthetic XLSX preview preserves exact codes and rial prices; apply only a reviewed test import in the isolated installation |
 | Optional OEE | Planner can define lines and enter sheets; head can read reports; CIP/nontechnical time remains part of run time; final reports use final sheets and preserve history |
 
 OEE activation is a **separate** [owner-run procedure](../backend/oee/README.md). A working version-1 module needs no reinstall. If it is absent, report OEE as unavailable until its own backup, activation and role checks pass; changing a setting or passing core health does not prove OEE is active. Do not claim actual PM reassignment, company-server OEE activation or production acceptance from local tests.
 
-Record the delivered full SHA, version/revision, backup paths, before/after core/OEE markers, health results, tested roles/workflows and remaining failures or untested items. After acceptance, stop the validation process. In the same selected environment, remove only these temporary overrides so the preserved private file supplies its approved values:
+Record the delivered checksum or full commit SHA, version/revision, backup paths, before/after core/OEE markers, health results, tested roles/workflows and remaining failures or untested items. After acceptance, stop the validation process. In the same selected environment, remove only these temporary overrides so the preserved private file supplies its approved values:
 
 ```sh
 unset PAK_SCHEDULING_ENABLED PAK_AUTOMATIC_BACKUP_ENABLED

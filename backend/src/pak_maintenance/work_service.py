@@ -312,14 +312,14 @@ OR NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=p.order_id AND a.revisi
                 "head_grades": grouped("SELECT s.*,u.name AS actor_name FROM participant_head_scores s JOIN users u ON u.id=s.actor_id JOIN orders o ON o.id=s.order_id AND o.workflow_revision=s.revision WHERE s.order_id IN " + membership + " ORDER BY s.order_id,s.person_id"),
                 "occurrences": {row["order_id"]: row for row in c.query("SELECT p.order_id,p.supervisor_id,p.end_utc,p.executed_at,p.submitted_at," + owner_sql("p") + " AS effective_supervisor_id,execution_owner.specialty AS execution_specialty FROM pm_weekly_occurrences p LEFT JOIN users execution_owner ON execution_owner.id=" + owner_sql("p") + " WHERE p.order_id IN " + membership, args)}}
 
-    def view_batch(self, c, rows, user):
+    def view_batch(self, c, rows, user, *, instant=None):
         data = self._load_views(c, rows)
-        return [self._render(c, row, data, user, False) for row in rows]
+        return [self._render(c, row, data, user, False, instant=instant) for row in rows]
 
     def view(self, c, row, user=None, detail=False, history_page=1, history_page_size=200):
         return self._render(c, row, self._load_views(c, [row]), user, detail, history_page, history_page_size)
 
-    def _render(self, c, row, data, user, detail, history_page=1, history_page_size=200):
+    def _render(self, c, row, data, user, detail, history_page=1, history_page_size=200, *, instant=None):
         j = json_load(row["body"])
         if user is None or user.role != "head":
             j = self._without_personnel_scores(j)
@@ -384,7 +384,7 @@ OR NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=p.order_id AND a.revisi
                      pmCanTransferResponsibility=bool(user and user.active and user.role in {"head", "manager"} and not execution_started(row, occurrence, j, participants, approvals)))
             can_edit = bool(can_edit and user.role == "technician" and row["assignee_id"] == user.id)
             deadline = datetime.fromisoformat(occurrence["end_utc"].replace("Z", "+00:00"))
-            clock = datetime.now(timezone.utc)
+            clock = instant or datetime.now(timezone.utc)
             overdue = row["status"] in {"draft", "returned"} and clock >= deadline
             executed = occurrence["executed_at"]
             late = row["status"] != "cancelled" and executed is not None and datetime.fromisoformat(executed.replace("Z", "+00:00")) >= deadline

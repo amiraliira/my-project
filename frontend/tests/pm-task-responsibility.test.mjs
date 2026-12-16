@@ -17,7 +17,7 @@ const ui=encode(`
  import {createElement as h} from ${JSON.stringify(resolve('react'))};
  let task;
  export const configureTask=value=>{task=value;};
- export const useResource=()=>({loading:false,error:'',updatedAt:1,reload:()=>{},data:{items:[task],total:1,page:1,totalPages:1,counts:{pending:1,submitted:0,completed:0,overdue:0,total:1}}});
+ export const useResource=()=>({loading:false,error:'',updatedAt:1,reload:()=>{},data:{items:[task],total:1,page:1,totalPages:1,counts:{pending:1,current:1,submitted:0,completed:0,overdue:0,total:1}}});
  export const num=value=>String(value??0),dateFa=value=>value||'—',todayIso=()=> '2026-11-03',duration=()=>0,errorText=error=>error.message;
  export const Badge=()=>null,Icon=()=>null,Loading=()=>null,ErrorBox=()=>null;
  export const Field=({children})=>h('label',null,children),Modal=({children})=>h('div',null,children);
@@ -38,6 +38,12 @@ function render(role,changes={}) {
  configureTask({...untouched,...changes});
  return renderToStaticMarkup(h(PmTaskList,{context:{user:{role,id:'reviewer'},notify:()=>{}}}));
 }
+
+test('the supervisor can filter open PM visits within their due window without hiding the pending queue',()=>{
+ const html=render('supervisor');
+ assert.match(html,/<option value="current">در مهلت انجام [(]1[)]<\/option>/);
+ assert.match(html,/value="pending" selected=""/);
+});
 
 test('head and manager see responsibility correction on an eligible untouched issued draft',()=>{
  for(const role of ['head','manager']) {

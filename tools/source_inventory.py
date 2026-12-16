@@ -57,6 +57,18 @@ def required_contract_files(release):
     if 'pm-routing-review' in release.get('requiredCapabilities', ()):
         required.update({'backend/src/pak_maintenance/pm_responsibility.py',
                          'frontend/src/PmRoutingReview.tsx', 'frontend/src/pm-routing-review.css'})
+    if 'pm-exact-days-v1' in release.get('requiredCapabilities', ()):
+        required.update({'backend/src/pak_maintenance/pm_schedule.py',
+                         'backend/src/pak_maintenance/pm_service.py',
+                         'backend/src/pak_maintenance/pm_setup.py',
+                         'backend/tools/diagnose_pm_setup.py',
+                         'frontend/src/pmSchedule.ts', 'frontend/src/PmScheduleEditor.tsx'})
+    if 'pm-year-weeks-v1' in release.get('requiredCapabilities', ()):
+        required.update({'backend/src/pak_maintenance/application.py',
+                         'backend/src/pak_maintenance/work_service.py',
+                         'backend/tests/test_pm_inbox_schedule.py', 'backend/tests/test_pm_results_text.py',
+                         'frontend/src/PmWorkspace.tsx', 'frontend/src/PmWork.tsx',
+                         'frontend/src/PmDesigner.tsx', 'frontend/src/PmLibrary.tsx'})
     return required
 
 

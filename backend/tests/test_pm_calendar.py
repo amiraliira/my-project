@@ -82,4 +82,46 @@ class CalendarTests(unittest.TestCase):
         with self.assertRaises(ApiError):schedule.normalize(dict(mode="source-period",unit="month",interval=1,anchorYear=1405,anchorMonth=7,week=1),dict(period="۴۰۰ ساعت / ماهانه"))
 
 
+    def test_day_intervals_have_unique_keys_and_exact_distances(self):
+        base = cal.from_persian(1402, 1, 1)
+        for days in (10, 15, 20, 45, 150, 3650):
+            for start in range(31):
+                anchor = base + timedelta(days=start)
+                plan = dict(recurrence=schedule.normalize(dict(mode="source-period", unit="day",
+                            interval=days, anchorDate=anchor.isoformat()), {}))
+                windows = [window for year in range(1402,1415) for month in range(1,13)
+                           for window in schedule.windows_for_month(plan,year,month)]
+                self.assertEqual(len(set(w.key for w in windows)),len(windows))
+                self.assertEqual([w.start_date for w in windows], [anchor + timedelta(days=n)
+                    for n in range(0,(cal.from_persian(1415,1,1)-anchor).days,days)])
+
+    def test_custom_weeks_and_single_year_exceptions_on_all_cadences(self):
+        for label, amount in (("هر ۳ هفته", 3), ("هر 48 هفته", 48), ("هفتگی", 1)):
+            self.assertEqual(schedule.suggestion(schedule.read_period(label)), dict(unit="week", interval=amount))
+        self.assertIsNone(schedule.suggestion(schedule.read_period("هر ۴۹ هفته")))
+        change = [dict(year=1405,month=1,week=1,selected=False),dict(year=1405,month=1,week=2,selected=True)]
+        for base in [dict(mode="annual-slots"), dict(mode="source-period", unit="day", interval=15, anchorDate="2026-03-21"),
+                     dict(mode="source-period", unit="month", interval=10, anchorYear=1405,anchorMonth=1,week=1)]:
+            plan = dict(slots=[dict(month=1,week=1)],recurrence=schedule.normalize(base, {}))
+            edited = dict(plan, recurrence=schedule.normalize(dict(base,overrides=change), {}))
+            self.assertEqual(schedule.windows_for_month(edited,1405,1)[0],schedule.get_week(1405,1,2))
+            self.assertEqual(schedule.year_slots(edited,1406),schedule.year_slots(plan,1406))
+            self.assertEqual(schedule.windows_for_month(edited,1405,1)[1:],schedule.windows_for_month(plan,1405,1)[1:])
+            with self.assertRaises(ApiError):
+                schedule.normalize(dict(base,overrides=change+change), {})
+
+    def test_invalid_days_and_ambiguous_week_edits_fail_closed(self):
+        days = dict(mode="source-period", unit="day", interval=15, anchorDate="2026-03-21")
+        override = dict(year=1405,month=1,week=2,selected=True)
+        for changes in (dict(interval=9),dict(interval=True),dict(interval=15.0),dict(interval=3651),
+                        dict(anchorDate="2026-02-31"),dict(anchorDate=None),dict(overrides=[dict(override,month=13)])):
+            with self.assertRaises(ApiError):
+                schedule.normalize(dict(days, **changes), {})
+        weekly = dict(mode="source-period",unit="week",interval=1,anchorYear=1405,anchorMonth=1,week=1)
+        for values in ([override,override], [dict(override,selected=1)], [dict(override,week=5)], [None]):
+            with self.assertRaises(ApiError):
+                schedule.normalize(dict(weekly,overrides=values), {})
+        self.assertEqual(schedule.read_period("چهل و پنج روزه").interval_days,45)
+
+
 if __name__=="__main__":unittest.main()

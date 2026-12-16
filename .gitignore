@@ -22,4 +22,19 @@ server.toml
 owner*.toml
 test-data/
 backups/
-frontend/dist/
+# Release ZIPs and Git checkouts use the same prebuilt frontend.
+# Include generated production bundles and keep other local output private.
+frontend/dist/*
+!frontend/dist/index.html
+!frontend/dist/icon.svg
+!frontend/dist/manifest.webmanifest
+!frontend/dist/pak-logo.png
+!frontend/dist/sw.js
+!frontend/dist/THIRD-PARTY-NOTICES.txt
+!frontend/dist/assets/
+frontend/dist/assets/*
+!frontend/dist/assets/*.js
+!frontend/dist/assets/*.css
+!frontend/dist/assets/*.js.gz
+!frontend/dist/assets/*.css.gz
+!frontend/dist/assets/*.woff2

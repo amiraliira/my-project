@@ -56,7 +56,10 @@
 .pm-detail .pm-evidence-refs{display:grid;gap:5px;color:#a6c1d0;font-size:10px;overflow-wrap:anywhere}
 .pm-detail .registration-date{display:grid;grid-template-columns:minmax(65px,1fr) minmax(100px,1.6fr) minmax(80px,1.2fr);gap:7px}
 .pm-detail .registration-date select{width:100%;min-width:0}
-.pm-detail .pm-source-table .pm-result-input{min-width:140px;min-height:64px}
+.pm-detail .pm-source-table .pm-result-input{min-width:170px;min-height:64px;line-height:1.75;text-align:start}
+.pm-detail .pm-source-table .pm-result-input:placeholder-shown{direction:rtl}
+.pm-detail .pm-result-help{display:flex;align-items:center;justify-content:space-between;gap:4px 14px;flex-wrap:wrap}
+.pm-detail .pm-result-help b{white-space:nowrap}
 .pm-detail .pm-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .pm-detail .pm-form-grid .wide{grid-column:1/-1}
 .pm-detail .pm-form-grid .picker{min-width:0}

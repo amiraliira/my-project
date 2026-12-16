@@ -1,5 +1,23 @@
 # Changelog
 
+## rc13 revision 5 - PM planning and execution (2026-12-14)
+
+- Choose a custom interval while designing a new PM sheet or editing its execution plan. The first proposed week starts on an eligible Saturday.
+- Change one Persian year's visits on day, week, month or manual plans. Keep the underlying pattern, selected calendar year and future individual start dates.
+- Show a warning before a midweek activation would skip a visit that is still open.
+- Scan at Tehran midnight and process multiple batches on the same pass. Supervisors can filter outstanding PM sheets by their current execution window.
+- Enter inspection results as text or readings. Preserve archived headings, previous results and personnel scoring.
+- Use matching backend and frontend builds with `pm-year-weeks-v1`. No changes to PostgreSQL core schema 13, optional OEE schema 1 or dependency pins.
+
+## rc13 revision 4 - PM scheduling (2026-12-13)
+
+- Support exact day intervals and first dates across creation, setup, review, annual display, previous-work checks and issuance.
+- Allow the technical head to approve manual calendar weeks for restricted sheets. Preserve meter warnings and require an explicit calendar decision.
+- Support single-year week changes on weekly and monthly rules. Keep earlier plan revisions and issued orders intact.
+- Refresh the setup list after partial activation. Display the actual recurrence and missing equipment codes. Add a read-only PM setup diagnostic.
+- Add per-activity results for imported lubrication forms lacking answer fields. Preserve originals.
+- Require the matching client and backend with `pm-exact-days-v1`. Core PostgreSQL 13, optional OEE 1 and dependency pins are unchanged.
+
 ## rc13 revision 3 - Maintenance locations (2026-12-02)
 
 - Manage onsite and offsite locations, assign equipment to them, and archive and restore locations and equipment.

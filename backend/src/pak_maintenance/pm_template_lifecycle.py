@@ -22,7 +22,8 @@ class TemplateLifecycleMixin:
         title,hall,spec,period,code=field("title",200),field("hall",150),field("specialty",200),field("period",100),field("formCode",80,False)
         if any(ord(ch)<32 for ch in spec):raise ApiError(400,"نام واحد فنی باید در یک خط وارد شود.")
         cadence=schedule.read_period(period)
-        if cadence.trigger_kind!="calendar" or cadence.interval_days is not None or not(cadence.period_class=="weekly" or cadence.interval_months is not None and 1<=cadence.interval_months<=120):raise ApiError(400,"دوره برگه باید هفتگی یا ماهانه تا ۱۲۰ ماه باشد.")
+        if cadence.trigger_kind != "calendar" or not schedule.suggestion(cadence):
+            raise ApiError(400, "دورهٔ مجاز برگه ۱ تا ۴۸ هفته، ۱۰ تا ۳۶۵۰ روز یا ۱ تا ۱۲۰ ماه است.")
         activities=input.get("activities")
         if not isinstance(activities,list) or not 1<=len(activities)<=200:raise ApiError(400,"بین ۱ تا ۲۰۰ فعالیت وارد کنید.")
         existing={c["id"] for c in info.cells(current or {}) if c.get("activity") is True};seen=set();rows=[]

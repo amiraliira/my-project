@@ -67,7 +67,9 @@ class PmActivityGeometryTests(unittest.TestCase):
                 apply_activity_structure(matrix(), payload)
 
     def test_all_available_original_activity_forms_support_add_and_delete_without_source_change(self):
-        baseline = ROOT.parents[1] / "pak-data" / "PAK-Data-rc10" / "seed" / "pm-import.json"
+        baseline = ROOT / ".build" / "acceptance-inputs-current" / "seed" / "pm-import.json"
+        if not baseline.is_file():
+            baseline = ROOT.parents[1] / "pak-data" / "PAK-Data-rc10" / "seed" / "pm-import.json"
         if not baseline.is_file():
             self.skipTest("Company baseline is intentionally absent from a source-only package")
         forms = json.loads(baseline.read_text(encoding="utf-8-sig"))["templates"]

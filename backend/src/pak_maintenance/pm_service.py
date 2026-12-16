@@ -73,7 +73,7 @@ def declared_group_members(template):
 
 def issued_template(c,order_id):
     row=c.one("SELECT r.body FROM pm_weekly_occurrences p JOIN pm_template_revisions r ON r.template_id=p.template_id AND r.revision=p.template_version WHERE p.order_id=:id",{"id":order_id})
-    return parse(row["body"]) if row else None
+    return info.execution_sheet(parse(row["body"])) if row else None
 
 def _owns_template(c,user,template_id):
     """Explicit responsibility grants access without reclassifying the form."""
@@ -176,11 +176,12 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
             j["calendarEligible"] = j.get("calendarEligible") is not False and template.get("calendarEligible") is not False
             declared = declared_group_members(template)
             codes = declared if declared is not None else info.member_codes(template)
-            members={a["code"]:a for a in info.lookup_assets(c,codes)}
+            members={a["code"]:a for a in info.lookup_assets(c,codes,active_only=True)}
+            j["missingMemberCodes"] = [code for code in codes if code not in members]
             j.update(memberCodes=codes,memberCount=len(codes),assetCount=len(members),members=[dict(code=code,assetId=members.get(code,{}).get("id"),name=members.get(code,{}).get("name"),hall=members.get(code,{}).get("hall")) for code in codes])
             info.apply_hall_projection(j,[a["hall"] for a in members.values()]);j["equipmentLabel"]=info.equipment_label(j,{k:a["name"] for k,a in members.items()})
             j.update(identityStatus="working-roster" if info.empty_pump_roster(template) else "unlinked" if not codes else "missing-members" if len(members)<len(codes) else "present",groupedSheet=declared is not None,templateVersion=template.get("version"),nonCalendarBlockers=schedule.non_calendar_blockers(template),recurrence=j.get("recurrence") or dict(mode="annual-slots"))
-            p=info.period(template);j["sourcePeriodSuggestion"]=dict(unit="month",interval=p.interval_months) if p.interval_months is not None else dict(unit="week",interval=1) if p.period_class=="weekly" else None
+            p=info.period(template);j["sourcePeriodSuggestion"]=schedule.suggestion(p)
             j["assetLabel"]=c.scalar("SELECT code||' · '||name FROM assets WHERE id=:id",dict(id=row.get("asset_id"))) if row.get("asset_id") else None
             j["supervisorLabel"]=c.scalar("SELECT name FROM users WHERE id=:id",dict(id=row.get("supervisor_id"))) if row.get("supervisor_id") else None
             return j
@@ -253,8 +254,9 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
                 for _ in range(24):
                     if cursor>current or count>=100:break
                     future=[]
-                    for slot in schedule.slots_for_month(p,cursor//100,cursor%100):
-                        window=cal.get_week(cursor//100,slot.month,slot.ordinal);start_utc,end_utc=window.utc_window()
+                    for window in schedule.windows_for_month(p,cursor//100,cursor%100):
+                        slot = window.slot
+                        start_utc,end_utc=window.utc_window()
                         if window.start_date<activation or start_utc<effective:continue
                         if start_utc>instant:future.append(window.start_date);continue
                         identity=dict(id=row["id"],year=window.persian_year,month=slot.month,week=slot.ordinal)
@@ -304,20 +306,24 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
     def tasks(self,user,page=None,size=None,overdue=False,view=None,instant=None):
         if not user.active or user.role not in ("head","manager","admin","planner","supervisor","technician"):raise ApiError(403,"کارتابل برای این حساب در دسترس نیست.")
         page,size,offset=bounds(page,size);instant=instant or datetime.now(timezone.utc)
-        states={None:"","":"","all":"","pending":" AND o.status IN ('draft','returned')","submitted":" AND o.status NOT IN ('draft','returned','completed','cancelled')","completed":" AND o.status IN ('completed','cancelled')"}
+        current = "o.status IN ('draft','returned') AND p.start_utc<=:now AND p.end_utc>:now"
+        states={None:"","":"","all":"","pending":" AND o.status IN ('draft','returned')","current":" AND "+current,"submitted":" AND o.status NOT IN ('draft','returned','completed','cancelled')","completed":" AND o.status IN ('completed','cancelled')"}
         if view not in states:raise ApiError(400,"نمای برگه‌های PM نامعتبر است.")
         scope="1=1" if user.role in ("head","manager","admin","planner") else owner_sql("p")+"=:viewer" if user.role=="supervisor" else "o.assignee_id=:viewer"
         from_sql=" FROM pm_weekly_occurrences p JOIN orders o ON o.id=p.order_id";where=" WHERE "+scope
         params=dict(viewer=user.id,now=cal.utc_text(instant),size=size,offset=offset)
         with self.db.transaction(write=False) as c:
-            row=c.one("SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN o.status IN ('draft','returned') THEN 1 ELSE 0 END),0) AS pending,COALESCE(SUM(CASE WHEN o.status NOT IN ('draft','returned','completed','cancelled') THEN 1 ELSE 0 END),0) AS submitted,COALESCE(SUM(CASE WHEN o.status IN ('completed','cancelled') THEN 1 ELSE 0 END),0) AS completed,COALESCE(SUM(CASE WHEN p.end_utc<=:now AND o.status IN ('draft','returned') THEN 1 ELSE 0 END),0) AS overdue,COALESCE(SUM(CASE WHEN p.end_utc<=:now AND o.status IN ('draft','returned') AND o.assignee_id IS NULL THEN 1 ELSE 0 END),0) AS unassigned_overdue,COALESCE(SUM(CASE WHEN p.end_utc<=:now AND o.status IN ('draft','returned') AND o.assignee_id IS NOT NULL THEN 1 ELSE 0 END),0) AS assigned_overdue,COALESCE(SUM(CASE WHEN p.executed_at>=p.end_utc AND o.status<>'cancelled' THEN 1 ELSE 0 END),0) AS late_executed"+from_sql+where,params)
-            counts=dict(total=row["total"],pending=row["pending"],submitted=row["submitted"],completed=row["completed"],overdue=row["overdue"],unassignedOverdue=row["unassigned_overdue"],assignedOverdue=row["assigned_overdue"],lateExecuted=row["late_executed"])
-            total=(0 if view in ("submitted","completed") else counts["overdue"]) if overdue else counts[view] if view in ("pending","submitted","completed") else counts["total"]
+            row=c.one("SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN o.status IN ('draft','returned') THEN 1 ELSE 0 END),0) AS pending,COALESCE(SUM(CASE WHEN "+current+" THEN 1 ELSE 0 END),0) AS in_window,COALESCE(SUM(CASE WHEN o.status NOT IN ('draft','returned','completed','cancelled') THEN 1 ELSE 0 END),0) AS submitted,COALESCE(SUM(CASE WHEN o.status IN ('completed','cancelled') THEN 1 ELSE 0 END),0) AS completed,COALESCE(SUM(CASE WHEN p.end_utc<=:now AND o.status IN ('draft','returned') THEN 1 ELSE 0 END),0) AS overdue,COALESCE(SUM(CASE WHEN p.end_utc<=:now AND o.status IN ('draft','returned') AND o.assignee_id IS NULL THEN 1 ELSE 0 END),0) AS unassigned_overdue,COALESCE(SUM(CASE WHEN p.end_utc<=:now AND o.status IN ('draft','returned') AND o.assignee_id IS NOT NULL THEN 1 ELSE 0 END),0) AS assigned_overdue,COALESCE(SUM(CASE WHEN p.executed_at>=p.end_utc AND o.status<>'cancelled' THEN 1 ELSE 0 END),0) AS late_executed"+from_sql+where,params)
+            counts=dict(total=row["total"],pending=row["pending"],current=row["in_window"],submitted=row["submitted"],completed=row["completed"],overdue=row["overdue"],unassignedOverdue=row["unassigned_overdue"],assignedOverdue=row["assigned_overdue"],lateExecuted=row["late_executed"])
+            if overdue:
+                total = counts["overdue"] if view in (None, "", "all", "pending") else 0
+            else:
+                total = counts["total"] if view in (None, "", "all") else counts[view]
             filter=where+states[view]+(" AND p.end_utc<=:now AND o.status IN ('draft','returned')" if overdue else "")
-            order="p.end_utc ASC,o.id" if view=="pending" or overdue else "p.start_utc DESC,o.id"
+            order="p.end_utc ASC,o.id" if view in ("pending","current") or overdue else "p.start_utc DESC,o.id"
             rows=c.query("SELECT o.*"+from_sql+filter+" ORDER BY "+order+" LIMIT :size OFFSET :offset",params)
             if self.work is None:raise RuntimeError("WorkService must be injected for task API")
-            items=self.work.view_batch(c,rows,user)
+            items=self.work.view_batch(c,rows,user,instant=instant)
             return page_result(items,total,page,size,counts=counts)
 
     def stage_import(self,user,seed_directory):
@@ -384,8 +390,9 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
             p=parse(row["body"]);cursor=row["cursor_month"];activation=date.fromisoformat(row["start_date"]);effective=cal.parse_utc(p["effectiveFromUtc"])
             for _ in range(24):
                 if cursor>current:break
-                for slot in schedule.slots_for_month(p,cursor//100,cursor%100):
-                    window=cal.get_week(cursor//100,slot.month,slot.ordinal);start,_=window.utc_window()
+                for window in schedule.windows_for_month(p,cursor//100,cursor%100):
+                    slot = window.slot
+                    start,_=window.utc_window()
                     if window.start_date<activation or start<effective or start>instant:continue
                     if not c.scalar("SELECT COUNT(*) FROM pm_weekly_occurrences WHERE plan_id=:id AND persian_year=:year AND month=:month AND week=:week",dict(id=row["id"],year=window.persian_year,month=slot.month,week=slot.ordinal)):pending()
                 cursor=cal.next_month(cursor)
@@ -447,12 +454,28 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
             recurrence=schedule.normalize(input.get("recurrence",j.get("recurrence")),template);source=recurrence["mode"]=="source-period"
             if active and schedule.non_calendar_blockers(template):raise ApiError(409,"برگه فعالیت اجرایی یا اعضای معتبر ندارد؛ فعال‌سازی ممکن نیست.")
             if active and source and recurrence["meterPolicy"]!="calendar-only":raise ApiError(409,"موتور ساعت دستگاه هنوز فعال نیست؛ مبنای تقویمی باید صریح توسط رئیس انتخاب شود.")
-            if active and not source and not canonical:raise ApiError(400,"برای برنامهٔ سالانه، ماه و هفتهٔ اجرا را تعیین کنید.")
-            if active and not source and (j.get("calendarEligible") is False or template.get("calendarEligible") is False or info.period(template).meter_hours is not None):
-                raise ApiError(409,"این برگه شرط ساعت یا دورهٔ چندساله دارد؛ مبنای تکرار پیوسته و تصمیم رئیس لازم است.")
+            if active and not source and not schedule.has_manual_weeks(canonical, recurrence, start):raise ApiError(400,"برای برنامهٔ سالانه، ماه و هفتهٔ اجرا را تعیین کنید.")
+            if active and not source and recurrence.get("meterPolicy") != "calendar-only" and (j.get("calendarEligible") is False or template.get("calendarEligible") is False or info.period(template).meter_hours is not None):
+                raise ApiError(409,"برای این برگه انتخاب هفته‌ها نیاز به تأیید صریح مبنای تقویمی دارد.")
             was=bool(j.get("activatedAt")) or row["active"]==1
             if not was and j.get("approvedAt"):
                 was=any(parse(r["body"]).get("active") is True and parse(r["body"]).get("mappingConfirmed") is True for r in c.query("SELECT body FROM pm_plan_revisions WHERE plan_id=:id",dict(id=id)))
+            # Editing a live recurrence must never consume the same legacy
+            # plan/month/week key twice or silently skip a future date.
+            if was and active:
+                today = cal.tehran_date(instant)
+                y, m, _ = cal.to_persian(today)
+                issued = {item["week"]: cal.tehran_date(cal.parse_utc(item["start_utc"]))
+                          for item in c.query("SELECT week,start_utc FROM pm_weekly_occurrences "
+                                              "WHERE plan_id=:id AND persian_year=:y AND month=:m",
+                                              dict(id=id, y=y, m=m))}
+                for window in schedule.windows_for_month(dict(recurrence=recurrence, slots=canonical), y, m):
+                    if window.start_date < start or window.utc_window()[0] < instant:
+                        continue
+                    prior = issued.get(window.slot.ordinal)
+                    if prior and prior != window.start_date:
+                        raise ApiError(400, f"برای این بازه در {cal.format_persian(prior)} برگه صادر شده است. "
+                                            f"نوبت {cal.format_persian(window.start_date)} را به بازهٔ دیگری منتقل کنید.")
             first=not was and active and confirmed
             if first and issue and issue>start:raise ApiError(400,"صدور نخستین برگه‌ها باید از شروع برنامه باشد؛ موعدهای گذشته حذف نمی‌شوند.")
             first_issue=(issue or start) if first else start

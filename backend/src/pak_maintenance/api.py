@@ -16,6 +16,7 @@ from .security import COOKIE, require
 from .permissions import CHIEFS, PM_PROPOSERS, PERSONNEL_ADMINISTRATORS
 
 CAPABILITIES = (
+    "pm-year-weeks-v1", "pm-exact-days-v1",
     "personnel-activity-drilldown", "pm-routing-review", "maintenance-locations-v1",
     "work-categories-v1", "activity-reporting-v1",
     "pm-responsibility-cross-team",
