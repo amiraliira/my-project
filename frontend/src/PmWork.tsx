@@ -25,11 +25,40 @@ export function PmTaskList({context,initialOverdue=false}:{context:PageProps;ini
  const assignmentRequest=useRef(createLatestRequest()),[openingAssignment,setOpeningAssignment]=useState('');
  useEffect(()=>()=>assignmentRequest.current.cancel(),[]);
  async function assign(order:WorkOrder){setError('');setOpeningAssignment(order.id);try{const result=await assignmentRequest.current.run(signal=>api<WorkOrder>('/orders/'+order.id,{signal}));if(result.current){setAssignment(result.value);setOpeningAssignment('');}}catch(e){setError(errorText(e));setOpeningAssignment('');}}
- return <section className="panel management-card pm-management-inbox"><div className="management-section-heading"><h2>برگه‌های PM</h2><span>{num(tasks.data.total,0)} برگه</span></div>
+ return <section className="panel management-card pm-management-inbox"><div className="management-section-heading"><h2><Icon name="orders" size={20}/>پیگیری بازدیدها</h2><span>{num(tasks.data.total,0)} برگه</span></div>
   {counts.overdue>0&&<div className="pm-overdue-alarm" role="alert"><Icon name="warning" size={23}/><div><b>هشدار: {num(counts.overdue,0)} برگهٔ PM عقب‌افتاده</b><p>مهلت انجام گذشته و گزارش کار هنوز ارسال نشده یا برای اصلاح برگشته است.</p>{counts.unassignedOverdue!==undefined&&counts.assignedOverdue!==undefined&&<p>{num(counts.unassignedOverdue,0)} برگه بدون تخصیص مجری · {num(counts.assignedOverdue,0)} برگه تخصیص‌یافته در انتظار انجام یا اصلاح</p>}</div><button type="button" className="button secondary small" onClick={()=>{setOverdue(true);setView('pending');setPage(1);}}>دیدن برگه‌های عقب‌افتاده</button></div>}
   <div className="toolbar"><select aria-label="وضعیت برگه‌های PM" value={view} onChange={event=>{setView(event.target.value);setOverdue(false);setPage(1);}}><option value="pending">در انتظار تخصیص یا انجام ({num(counts.pending,0)})</option><option value="current">در مهلت انجام ({num(counts.current,0)})</option><option value="submitted">گزارش ارسال‌شده ({num(counts.submitted,0)})</option><option value="completed">تأیید یا لغوشده ({num(counts.completed,0)})</option><option value="all">همهٔ برگه‌ها و سوابق ({num(counts.total,0)})</option></select>{view==='pending'&&<label className="checkbox"><input type="checkbox" checked={overdue} onChange={e=>{setOverdue(e.target.checked);setPage(1);}}/>فقط عقب‌افتاده‌ها</label>}<button className="button ghost small" onClick={tasks.reload}>تازه‌سازی</button></div>
-  <p className="pm-inbox-guidance">{view==='current'?'برگه‌های باز به ترتیب پایان مهلت نمایش داده می‌شوند.':'برگه‌های انجام‌نشده از شروع برنامه در کارتابل می‌مانند. ابتدا مهلت‌های قدیمی‌تر را پیگیری کنید.'}</p><ErrorBox text={tasks.error||error} retry={tasks.reload}/>
-  {tasks.loading&&!tasks.data.items.length?<Loading/>:tasks.data.items.map(order=>{const late=pmIsOverdue(order);return <article key={order.id} className={'management-task pm-management-task'+(late?' overdue':'')}><div><h3>{order.title}</h3><p>{order.hall} · تخصص برگه: {order.pmSpecialty} · {order.pmAssetCodes?.length?order.pmAssetCodes.join('، '):order.assetCode}</p>{order.pmExecutionSpecialty&&<p>واحد انجام‌دهنده: {order.pmExecutionSpecialty}</p>}<p>بازه: {dateFa(order.pmWindow?.startDate)} تا {dateFa(order.pmWindow?.endDate)}</p><b className="pm-management-state">{late&&<Icon name="warning" size={15}/>} {late&&order.status==='returned'?'موعد گذشته؛ برگه نیازمند اصلاح است':pmStates[order.pmExecutionState||'']}</b><p>مجری: {order.participants[0]?.personName||order.assigneeName||'هنوز تخصیص داده نشده'}</p>{late&&<p className="pm-management-late-hint">{order.assigneeId?'نتیجهٔ انجام کار تا پایان مهلت گزارش نشده یا نیازمند اصلاح است.':'مهلت انجام گذشته و این برگه هنوز به تکنسین تخصیص داده نشده است.'}{order.pmOverdueDays!==undefined&&order.pmOverdueDays>0&&' · '+num(order.pmOverdueDays,0)+' روز تأخیر'}</p>}{order.pmLateExecution&&<p className="pm-management-late-hint">انجام کار پس از مهلت ثبت شده است.</p>}</div><div className="button-row"><button className="button secondary small" onClick={()=>setDetail(order.id)}>برگه و سابقه</button>{mayTransferPmResponsibility(context.user.role)&&order.pmCanTransferResponsibility&&<button className="button secondary small" onClick={()=>setResponsibility(order.id)}>اصلاح مسئول برگه</button>}{context.user.role==='supervisor'&&(order.pmEffectiveSupervisorId||order.pmSupervisorId)===context.user.id&&order.status==='draft'&&!order.participants.length&&<button className="button primary small" disabled={openingAssignment===order.id} aria-busy={openingAssignment===order.id} onClick={()=>void assign(order)}>{order.assigneeId?'تغییر مجری':'تخصیص مجری'}</button>}</div></article>;})}
+  <p className="pm-inbox-guidance">{view==='current'?'برگه‌های باز به ترتیب پایان مهلت نمایش داده می‌شوند.':'برگه‌های باز تا ثبت نتیجه در کارتابل می‌مانند.'}</p><ErrorBox text={tasks.error||error} retry={tasks.reload}/>
+  {tasks.loading && !tasks.data.items.length ? <Loading/> : tasks.data.items.map(order => {
+   const late = pmIsOverdue(order);
+   const person = order.participants[0]?.personName || order.assigneeName;
+   const state = order.status === 'returned' ? 'نیاز به اصلاح' : pmStates[order.pmExecutionState||''];
+   const canAssign = context.user.role === 'supervisor' && (order.pmEffectiveSupervisorId||order.pmSupervisorId) === context.user.id
+    && order.status === 'draft' && !order.participants.length;
+   return <article key={order.id} className={'management-task pm-management-task' + (late ? ' overdue' : '')}>
+    <div className="pm-task-copy">
+     <div className="pm-task-heading"><h3>{order.title}</h3>
+      <b className="pm-management-state" data-state={order.pmExecutionState}>{late && <Icon name="warning" size={15}/>}{state}</b>
+     </div>
+     <p className="pm-task-site"><Icon name="location" size={16}/>{order.hall} · {order.pmSpecialty}
+      {order.pmExecutionSpecialty && order.pmExecutionSpecialty !== order.pmSpecialty && ' · واحد اجرا ' + order.pmExecutionSpecialty}
+      <bdi>{order.pmAssetCodes?.length ? order.pmAssetCodes.join('، ') : order.assetCode}</bdi>
+     </p>
+     <div className="pm-task-facts">
+      <span><Icon name="plans" size={16}/>{dateFa(order.pmWindow?.startDate)} تا {dateFa(order.pmWindow?.endDate || order.dueDate)}</span>
+      <span><Icon name="users" size={16}/>{person ? 'مجری · ' + person : 'بدون مجری'}</span>
+     </div>
+     {late && <p className="pm-management-late-hint">{order.assigneeId ? 'مهلت ثبت نتیجه گذشته است.' : 'مهلت تخصیص مجری گذشته است.'}
+      {order.pmOverdueDays!==undefined && order.pmOverdueDays>0 && ' · '+num(order.pmOverdueDays,0)+' روز تأخیر'}</p>}
+     {order.pmLateExecution && <p className="pm-management-late-hint">انجام کار پس از مهلت ثبت شده است.</p>}
+    </div>
+    <div className="button-row">
+     {canAssign && <button className="button primary small" disabled={openingAssignment===order.id} aria-busy={openingAssignment===order.id} onClick={()=>void assign(order)}>{order.assigneeId?'تغییر مجری':'تخصیص مجری'}</button>}
+     <button className="button secondary small" onClick={()=>setDetail(order.id)}>برگه و سابقه</button>
+     {mayTransferPmResponsibility(context.user.role) && order.pmCanTransferResponsibility && <button className="button secondary small" onClick={()=>setResponsibility(order.id)}>اصلاح مسئول برگه</button>}
+    </div>
+   </article>;
+  })}
   {!tasks.loading&&!tasks.error&&!tasks.data.total&&<p className="muted">{overdue?'برگهٔ عقب‌افتاده‌ای در حوزهٔ شما نیست.':view==='current'?'در مهلت جاری برگه‌ای برای انجام ندارید.':view==='pending'?'برگه‌ای در انتظار تخصیص یا انجام نیست. برای دیدن برگه‌های ارسال‌شده و سوابق، وضعیت فهرست را تغییر دهید.':'در این وضعیت برگه‌ای وجود ندارد.'}</p>}<PageControls page={page} total={tasks.data.total} change={setPage} busy={tasks.loading}/>{responsibility&&<PmResponsibility id={responsibility} context={context} close={()=>setResponsibility('')} saved={tasks.reload}/>} {assignment&&<Assignment key={assignment.id+':'+assignment.version} order={assignment} context={context} close={()=>setAssignment(null)} saved={tasks.reload}/>} {detail&&!full&&<OrderDetail id={detail} context={context} close={close} changed={tasks.reload} edit={setFull}/>} {full&&<Modal title="ثبت اجرای برگه اصلی" wide locked={editorBusy} close={()=>setFull(null)}><PmExecution order={full} onBusy={setEditorBusy} context={context} saved={tasks.reload} reset={()=>{setFull(null);setDetail('');}}/></Modal>}</section>;
 }
 function Assignment({order,context,close,saved}:{order:WorkOrder;context:PageProps;close:()=>void;saved:()=>void}){
@@ -62,7 +91,61 @@ export function PmExecution({order,context,saved,reset,onBusy}:{order:WorkOrder;
    }else context.notify('پیش‌نویس برگه ذخیره شد.');
   }catch(e){setError(errorText(e));}finally{setBusy(false);onBusy?.(false);}
  }
- return <div className="registration-card pm-detail"><div className="pm-execution-header"><div><h2>{order.title}</h2><p>{order.pmSpecialty} · مهلت: {dateFa(order.pmWindow?.startDate)} تا {dateFa(order.pmWindow?.endDate)}</p></div><button type="button" className="button ghost small" disabled={busy} onClick={reset}>بازگشت</button></div><Badge status={current.status}/><p>{pmStates[current.pmExecutionState||'']}</p>{returnedReason&&<div className="pm-message warning"><b>علت برگشت · {returnedReason.actorName}</b><p>{returnedReason.reason}</p></div>}{resultCells.length>0&&<div className="pm-execution-help pm-result-help"><span>نتیجهٔ هر بازدید را به‌صورت متن یا مقدار اندازه‌گیری‌شده بنویسید.</span><b>{num(filledResults,0)} از {num(resultCells.length,0)} نتیجه</b></div>}<ErrorBox text={error}/><fieldset disabled={busy||!editable}>{order.pmSheet?<PmSheetView sheet={order.pmSheet} results={results} onResults={editable?setResults:undefined}/>:<ErrorBox text="قالب برگه دریافت نشده است؛ برگه را ببندید و دوباره باز کنید."/>}<div className="pm-execution-time"><h3>گزارش اجرا</h3><div className="form-grid pm-execution-row"><Field label="انجام‌دهنده"><input value={order.participants[0]?.personName||order.assigneeName||context.user.name} readOnly/></Field><Field label="تاریخ انجام"><JalaliDate value={date} onChange={setDate}/></Field><Field label="شروع"><Time24 label="ساعت شروع" value={start} disabled={busy||!editable} onChange={setStart}/></Field><Field label="پایان"><Time24 label="ساعت پایان" value={end} disabled={busy||!editable} onChange={setEnd}/></Field><Field label="مدت کار"><input value={num(minutes,0)+' دقیقه'} readOnly/></Field></div>{start&&end&&end<start&&<p className="registration-hint">پایان کار در روز بعد محاسبه می‌شود.</p>}<Field label="شرح کار *"><textarea value={description} onChange={e=>setDescription(e.target.value)} rows={3} placeholder="شرح فعالیت"/></Field></div></fieldset><div className="pm-execution-footer"><button className="button primary" disabled={busy||!editable||!order.pmSheet} onClick={()=>void save(true)}>{busy?'در حال ذخیره…':'ثبت و ارسال'}</button><button className="button secondary" disabled={busy||!editable||!order.pmSheet} onClick={()=>void save(false)}>ذخیره پیش‌نویس</button><button className="button ghost" disabled={busy} onClick={reset}>بستن برگه</button></div></div>;
+ const execution = useRef<HTMLDivElement>(null);
+ function focusNext() {
+  const inputs = execution.current?.querySelectorAll<HTMLTextAreaElement>('.pm-result-input');
+  const next = inputs && Array.from(inputs).find(input => !input.value.trim());
+  next?.focus({preventScroll:true});
+  next?.scrollIntoView({block:'center', inline:'nearest'});
+ }
+ const late = pmIsOverdue(order);
+ const equipment = order.pmAssetCodes?.length ? order.pmAssetCodes.join('، ') : order.assetCode;
+ return <div ref={execution} className="registration-card pm-detail pm-execution">
+  <header className="pm-execution-header">
+   <div className="pm-identity">
+    <span className="pm-header-icon"><Icon name="orders" size={27}/></span>
+    <div><h2>{order.title}</h2>
+     <p>{[order.hall,order.pmSpecialty].filter(Boolean).join('  ·  ')}{equipment && <>  ·  <bdi>{equipment}</bdi></>}</p>
+    </div>
+   </div>
+   <button type="button" className="pm-back" disabled={busy} onClick={reset}>بازگشت به فهرست<Icon name="arrow" size={16}/></button>
+   <div className="pm-period"><div className="pm-window"><span><Icon name="plans" size={17}/>مهلت انجام</span>
+    <b>{dateFa(order.pmWindow?.startDate)} تا {dateFa(order.pmWindow?.endDate || order.dueDate)}</b></div>
+    <span className="pm-execution-status"><Badge status={current.status}/>{late ? 'مهلت گذشته' : pmStates[current.pmExecutionState||'']}</span>
+   </div>
+  </header>
+  {returnedReason && <div className="pm-message warning"><b>علت برگشت · {returnedReason.actorName}</b><p>{returnedReason.reason}</p></div>}
+  {resultCells.length > 0 && <div className="pm-progress">
+   <div className="pm-progress-summary">
+    <strong>نتایج بازدید</strong>
+    <span aria-live="polite">{num(filledResults,0)} از {num(resultCells.length,0)} مورد</span>
+    <progress aria-label="تعداد نتایج تکمیل‌شده" value={filledResults} max={resultCells.length}/>
+   </div>
+   {filledResults === resultCells.length ? <span className="pm-check-done"><Icon name="check" size={17}/>نتایج کامل است</span>
+    : editable && <button type="button" className="pm-next" onClick={focusNext} disabled={busy}>اولین مورد خالی<Icon name="arrow" size={15}/></button>}
+  </div>}
+  <ErrorBox text={error}/>
+  <fieldset disabled={busy||!editable}>
+   {order.pmSheet ? <PmSheetView sheet={order.pmSheet} results={results} onResults={editable?setResults:undefined}/> : <ErrorBox text="قالب برگه دریافت نشده است؛ برگه را ببندید و دوباره باز کنید."/>}
+   <div className="pm-execution-time">
+    <h3><Icon name="clock" size={19}/>گزارش اجرا</h3>
+    <div className="form-grid pm-execution-row">
+     <Field label="انجام‌دهنده"><input value={order.participants[0]?.personName||order.assigneeName||context.user.name} readOnly/></Field>
+     <Field label="تاریخ انجام"><JalaliDate value={date} onChange={setDate}/></Field>
+     <Field label="شروع"><Time24 label="ساعت شروع" value={start} disabled={busy||!editable} onChange={setStart}/></Field>
+     <Field label="پایان"><Time24 label="ساعت پایان" value={end} disabled={busy||!editable} onChange={setEnd}/></Field>
+     <Field label="مدت کار"><input value={num(minutes,0)+' دقیقه'} readOnly/></Field>
+    </div>
+    {start&&end&&end<start&&<p className="registration-hint">پایان کار در روز بعد محاسبه می‌شود.</p>}
+    <Field label="شرح کار *"><textarea value={description} onChange={e=>setDescription(e.target.value)} rows={3} placeholder="شرح فعالیت"/></Field>
+   </div>
+  </fieldset>
+  <div className="pm-execution-footer">
+   <button className="button primary" disabled={busy||!editable||!order.pmSheet} onClick={()=>void save(true)}><Icon name="check" size={18}/>{busy?'در حال ذخیره…':'ثبت و ارسال'}</button>
+   <button className="button secondary" disabled={busy||!editable||!order.pmSheet} onClick={()=>void save(false)}>ذخیره پیش‌نویس</button>
+   <button className="button ghost" disabled={busy} onClick={reset}>بستن برگه</button>
+  </div>
+ </div>;
 }
 export function PmOrderSheet({order}:{order:WorkOrder}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');

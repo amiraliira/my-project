@@ -21,7 +21,9 @@ backend/
     ...                          work, PM, parts, performance and OEE services
   schema/README.md                database operations and migration decisions
   oee/README.md                   optional module operations
-  tools/check_installation.py     local preflight
+  tools/check_installation.py     local preflight and effective worker settings
+  tools/check_database.py         read-only core and optional OEE diagnosis
+  tools/check_continuity.py       read-only data comparison during an rc13 update
   tests/                         generated fixtures and regression tests
   requirements.txt               runtime dependency pins
   pyproject.toml                  Python package metadata
@@ -96,7 +98,7 @@ PAK_DEVELOPMENT=false
 python -B tools/check_installation.py --config
 ```
 
-Expect source version `2.0.0rc13`, this backend's package path, installed dependency checks, the correct configuration source and valid PM seed paths. Verify core schema **13** before starting this release. Use the [database migration steps](schema/README.md#3-apply-only-the-required-migrations) when the existing schema is older. OEE module **1** is optional.
+Expect source version `2.0.0rc13`, this backend's package path, installed dependency checks, the correct configuration source, effective scheduling and backup flags and valid PM seed paths. Verify core schema **13** before starting this release. Use the [database migration steps](schema/README.md#3-apply-only-the-required-migrations) when the existing schema is older. OEE module **1** is optional.
 
 This command validates local source, dependencies and settings. It does not open the database or prove that the database role/schema is correct. Do not start Uvicorn until this check passes. For missing seed files, use [runtime-data recovery](../docs/runtime-data/README.md); creating an empty `seed/` directory does not install PM documents.
 
@@ -120,7 +122,13 @@ In a second terminal:
 curl --fail --show-error -H 'Host: 192.168.12.92' -H 'X-Forwarded-Proto: http' -H 'X-Forwarded-For: 127.0.0.1' http://127.0.0.1:5187/api/health
 ```
 
-Expect HTTP 200 JSON with `version: 2.0.0rc13`, `apiVersion: 8`, `schemaVersion: 13`, `packageRevision: 5` and capabilities `pm-year-weeks-v1`, `pm-exact-days-v1`, `personnel-activity-drilldown` and `pm-routing-review`. The Host and forwarded protocol must match `PAK_PUBLIC_URL`. This direct loopback probe supplies the same metadata as the configured local proxy; it does not change Uvicorn's proxy trust.
+Expect HTTP 200 JSON with `version: 2.0.0rc13`, `apiVersion: 8`, `schemaVersion: 13`, `packageRevision: 6` and capabilities `pm-year-weeks-v1`, `pm-exact-days-v1`, `personnel-activity-drilldown` and `pm-routing-review`. The Host and forwarded protocol must match `PAK_PUBLIC_URL`. This direct loopback probe supplies the same metadata as the configured local proxy; it does not change Uvicorn's proxy trust.
+
+### Readiness and runtime state
+
+Check `/api/health` for client compatibility. Check `/api/ready` for a new read-only PostgreSQL connection, the current core marker and access to core relations. A ready instance returns HTTP 200 with `{"status":"ready"}`. Unavailable returns HTTP 503. Probes use two slots per worker, a connection timeout capped at five seconds and a 1.5-second statement timeout. Avoid polling from every client.
+
+The readiness endpoint is independent of optional OEE. Use `python -B tools/check_database.py` for the detailed read-only diagnosis. The Settings page shows OEE installation status and the last successful PM scheduler scan for authorized roles. A restart resets the in-memory scan timestamp. A timed-out automatic archive integrity check is retried after 10, 20, 40 and then 60 minutes at most between checks. The regular backup deadline takes priority.
 
 ## 5. Run detached and inspect logs
 
@@ -128,12 +136,12 @@ After foreground startup and health pass, stop that foreground process with Ctrl
 
 ```sh
 mkdir -p "$HOME/Desktop/PAK-data/logs"
-nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 5187 --workers 1 --no-proxy-headers > "$HOME/Desktop/PAK-data/logs/uvicorn.log" 2>&1 < /dev/null &
+nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 5187 --workers 1 --no-proxy-headers >> "$HOME/Desktop/PAK-data/logs/uvicorn.log" 2>&1 < /dev/null &
 echo $! > "$HOME/Desktop/PAK-data/logs/uvicorn.pid"
 tail -n 100 -f "$HOME/Desktop/PAK-data/logs/uvicorn.log"
 ```
 
-`PAK_ENV_FILE` must still be exported in this terminal. A printed PID alone is not a successful startup. The command replaces the previous log; preserve that log first if needed. Ctrl+C stops `tail`, not the detached backend. `nohup` does not restart the application after a crash or reboot.
+`PAK_ENV_FILE` must still be exported in this terminal. A printed PID alone is not a successful startup. The command appends to the current log. Check timestamps to distinguish earlier launches. Ctrl+C stops `tail`, not the detached backend. `nohup` does not restart the application after a crash or reboot.
 
 To stop a process started by this procedure, inspect the recorded PID first:
 

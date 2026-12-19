@@ -1,7 +1,9 @@
 {
   "applicationVersion": "2.0.0-rc.13",
-  "packageRevision": 5,
-  "updateDate": "2026-12-14",
+  "packageRevision": 6,
+  "frontendBuild": "R6-UI.2",
+  "patch": "R6-PM.1",
+  "updateDate": "2026-12-18",
   "apiVersion": 8,
   "coreSchemaVersion": 13,
   "optionalOeeSchemaVersion": 1,
@@ -30,14 +32,14 @@
     "postgresql-upgrade-12-to-13.sql"
   ],
   "entryPoint": "README.md",
-  "verification": "Selected local PostgreSQL PM and API tests, frontend suite and build, browser workflows on simulated API responses",
-  "gzipPairsVerified": 31,
+  "verification": "Local PostgreSQL integration and data continuity rehearsals, browser checks with synthetic API responses, client tests and build. No live company acceptance.",
+  "gzipPairsVerified": 32,
   "builtFontsVerified": [
     "frontend/dist/assets/Vazirmatn-Regular-CtGL0YI-.woff2",
     "frontend/dist/assets/Vazirmatn-Medium-D86t5Axy.woff2",
     "frontend/dist/assets/Vazirmatn-SemiBold-26ZP1ILp.woff2"
   ],
-  "scope": "PM design, exact day schedules, annual and one-year week edits, supervisor inbox delivery, text visit results and read-only PM diagnosis. Includes rc13 revision 3 and 4 changes.",
+  "scope": "R6-PM.1 adds explicit reconciliation of pending PM schedule proposals and preserves new assignments. Use its backend and R6-UI.2 together. Operational fixes for PM scheduling, historical reports, OEE editing and asset loading, backup timeouts and live readiness. Includes read-only table comparison for core 13.",
   "requiredCapabilities": [
     "em-downtime-drilldown",
     "pm-responsibility-cross-team",

@@ -400,7 +400,7 @@ class Database:
         version = self._server_version_num
         return f"{version // 10000}.{version % 10000}" if version is not None else None
 
-    def _open(self):
+    def _open(self, *, probe: bool = False):
         if self.is_sqlite:
             # Match the existing release's WAL-reset corruption fix gate.
             # Construction never loads an alternate native library or downloads
@@ -489,6 +489,11 @@ class Database:
             "options": "-c search_path=public -c standard_conforming_strings=on -c statement_timeout=15000 -c lock_timeout=5000 -c idle_in_transaction_session_timeout=30000",
             "autocommit": True,
         }
+        if probe:
+            # One short read on a dedicated connection. Do not change normal request timeouts.
+            options["connect_timeout"] = min(self.config.connect_timeout, 5)
+            options["options"] += (" -c default_transaction_read_only=on"
+                                   " -c statement_timeout=1500 -c lock_timeout=500")
         if self.config.sslrootcert is not None:
             options["sslrootcert"] = validate_file_path(self.config.sslrootcert)
             # Explicit optional, local CRL next to the configured CA. Never
@@ -506,6 +511,21 @@ class Database:
         except BaseException:
             raw.close()
             raise
+
+    def core_ready(self) -> bool:
+        """Check the live marker and access to core relations without migrating anything."""
+        if self.is_sqlite:
+            return False
+        raw = self._open(probe=True)
+        try:
+            rows = Connection(raw, is_sqlite=False).query(
+                "SELECT version FROM public.schema_version "
+                "WHERE has_table_privilege(current_user, 'public.orders', 'SELECT') "
+                "AND has_table_privilege(current_user, 'public.users', 'SELECT') "
+                "AND NOT pg_is_in_recovery() LIMIT 2")
+            return len(rows) == 1 and rows[0]["version"] == self.schema_version
+        finally:
+            raw.close()
 
     @contextmanager
     def connect(self):

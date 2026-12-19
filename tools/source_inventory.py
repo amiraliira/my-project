@@ -69,6 +69,11 @@ def required_contract_files(release):
                          'backend/tests/test_pm_inbox_schedule.py', 'backend/tests/test_pm_results_text.py',
                          'frontend/src/PmWorkspace.tsx', 'frontend/src/PmWork.tsx',
                          'frontend/src/PmDesigner.tsx', 'frontend/src/PmLibrary.tsx'})
+    if release['coreSchemaVersion'] >= 13 and release.get('packageRevision', 0) >= 6:
+        required.update({'backend/tools/check_continuity.py', 'backend/src/pak_maintenance/oee_status.py',
+                         'backend/tests/test_data_continuity.py', 'backend/tests/test_operational_status.py',
+                         'frontend/src/operationalStatus.ts', 'frontend/src/OeeAssets.ts',
+                         'frontend/src/PmPlanResponsibility.tsx'})
     return required
 
 

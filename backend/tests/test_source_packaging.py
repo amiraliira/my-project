@@ -29,6 +29,12 @@ class PublicSourcePackagingTests(unittest.TestCase):
         path.write_text(data, encoding='utf-8')
         return path
 
+    def test_revision_six_requires_operational_checks(self):
+        required = packaging.required_contract_files({"coreSchemaVersion": 13, "packageRevision": 6})
+        self.assertIn("backend/tools/check_continuity.py", required)
+        self.assertIn("backend/src/pak_maintenance/oee_status.py", required)
+        self.assertIn("frontend/src/operationalStatus.ts", required)
+
     def fixture(self):
         release = {'applicationVersion':'2.0.0-rc.12','packageRevision':4,'updateDate':'2026-11-14',
                    'apiVersion':7,'coreSchemaVersion':10,'optionalOeeSchemaVersion':1,

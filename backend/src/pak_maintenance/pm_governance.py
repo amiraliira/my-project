@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from .common import ApiError, audit, dumps, loads, now, page_bounds, text
 from .pm_hash_json import canonical_json
+from .pm_plan_review import plan_comparison, reviewed_payload
 from .security import assert_live_actor, require
 from .permissions import CHIEFS, PM_PROPOSERS
 
@@ -187,7 +188,12 @@ ON CONFLICT(requester_id,request_key) DO NOTHING""", args)
             row = c.one(_SELECT + " WHERE p.id=:id", dict(id=identifier))
             if not row or user.role not in CHIEFS and row["requester_id"] != user.id:
                 raise ApiError(404, "درخواست پیدا نشد.")
-            return _view(row)
+            result = _view(row)
+            if user.role in CHIEFS and row["operation"] == "edit-plan" and row["status"] == "pending":
+                review = plan_comparison(c, row, result["before"], result["payload"])
+                if review is not None:
+                    result["planReview"] = review
+            return result
 
     def decide_change(self, user, identifier, body):
         require(user, *CHIEFS)
@@ -211,17 +217,21 @@ ON CONFLICT(requester_id,request_key) DO NOTHING""", args)
                 if (row["status"] == status and row["reviewer_id"] == user.id
                         and row["decision_reason"] == why and row["version"] == expected + 1):
                     result = _view(c.one(_SELECT + " WHERE p.id=:id", dict(id=identifier)))
+                    if (result["result"] or {}).get("reviewedPlan") != body.get("planReview"):
+                        raise ApiError(409, "این درخواست با تصمیم دیگری بررسی شده است.")
                     result["replayed"] = True
                     return result
                 raise ApiError(409, "این درخواست قبلاً بررسی شده است.")
             if row["version"] != expected:
                 raise ApiError(409, "درخواست تغییر کرده است؛ آن را تازه کنید.")
             result = None
+            audit_details = dict(operation=row["operation"], entityId=row["entity_id"],
+                                 requesterId=row["requester_id"], reason=why)
             if status == "approved":
                 from .pm_service import PmService
                 scoped = PmService(_TransactionDatabase(c), self.work)
                 payload = loads(row["payload"])
-                payload.pop("_publishedBefore", None)
+                before = payload.pop("_publishedBefore", None)
                 canonical = canonical_json(dict(operation=row["operation"], entityId=row["entity_id"], payload=payload))
                 if hashlib.sha256(canonical.encode("utf-8")).hexdigest() != row["payload_hash"]:
                     raise ApiError(409, "محتوای درخواست تغییر معتبر نیست؛ درخواست جدید ثبت کنید.")
@@ -235,6 +245,22 @@ ON CONFLICT(requester_id,request_key) DO NOTHING""", args)
                 if row["operation"] == "create-template":
                     payload["requestKey"] = row["id"]
                     result = method(user, payload)
+                elif row["operation"] == "edit-plan":
+                    review = plan_comparison(c, row, before, payload, lock=True)
+                    if review is None:
+                        if "planReview" in body:
+                            raise ApiError(409, "نسخهٔ برنامه را دوباره بررسی کنید.")
+                        result = method(user, row["entity_id"], payload)
+                    else:
+                        confirmation = body.get("planReview")
+                        applied = reviewed_payload(review, confirmation, payload)
+                        if review["alreadyApplied"]:
+                            result = dict(review["current"], id=row["entity_id"], version=review["currentVersion"])
+                        else:
+                            result = method(user, row["entity_id"], applied)
+                        result = dict(result, reviewedPlan=confirmation, alreadyApplied=review["alreadyApplied"])
+                        audit_details.update(baseVersion=row["base_version"], reviewedPlan=confirmation,
+                                             publishedVersion=result["version"], alreadyApplied=review["alreadyApplied"])
                 else:
                     result = method(user, row["entity_id"], payload)
             args = dict(id=identifier, expected=expected, status=status, reviewer=user.id,
@@ -244,7 +270,6 @@ reviewer_id=:reviewer,decision_reason=:reason,result=:result,decided_at=:decided
 WHERE id=:id AND status='pending' AND version=:expected""", args) != 1:
                 raise ApiError(409, "درخواست هم‌زمان تغییر کرده است.")
             audit(c, user, "approve-pm-change" if status == "approved" else "reject-pm-change",
-                  "pm-change", identifier, dict(operation=row["operation"], entityId=row["entity_id"],
-                                                requesterId=row["requester_id"], reason=why))
+                  "pm-change", identifier, audit_details)
             return _view(c.one(_SELECT + " WHERE p.id=:id", dict(id=identifier)))
         return self.db.run_transaction(decide)

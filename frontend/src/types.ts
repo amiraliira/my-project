@@ -24,7 +24,11 @@ export interface WorkOrder {
 export interface Inbox { orders: WorkOrder[]; counts: { total: number; pm: number; em: number; cm?: number; general?: number; project: number; overdue: number }; stage: string | null; specialty: string | null; }
 export interface OrderPage { orders: WorkOrder[]; total: number; page: number; pageSize: number; totalPages: number; counts?: { total: number; assigned: number; returned: number; assignedPending: number }; }
 export interface InboxPage extends Inbox { total: number; page: number; pageSize: number; totalPages: number; }
-export interface Plan { id: string; version: number; assetId: string; assetName?: string; title: string; intervalDays: number; nextDueDate: string; assigneeId?: string | null; assigneeName?: string; checklist: ChecklistItem[]; active: boolean; }
+export interface Plan { issue?: string; description?: string; id: string; version: number; assetId: string; assetName?: string; title: string; intervalDays: number; nextDueDate: string; assigneeId?: string | null; assigneeName?: string; checklist: ChecklistItem[]; active: boolean; }
 export interface Consumption { id: string; partCode: string; partName: string; unit?: string; quantity: number; orderId: string; orderNumber: string; executedAt: string; approvedAt: string; actorName: string; }
 export interface Dashboard { total: number; open: number; completed: number; overdue: number; repairMinutes: number; personMinutes: number; score: number; byType: { name: string; count: number }[]; byStatus: { name: string; count: number }[]; byAsset: { code: string; name: string; minutes: number; count: number }[]; repair?: { id: string; code: string; name: string; minutes: number }[]; recent: WorkOrder[]; }
-export interface Settings { companyName: string; databaseMode: string; version: string; timezone: string; backupPolicy: string; automaticBackup?: { enabled: boolean; intervalHours: number; retentionCount: number | null; directory: string; running: boolean; lastCompletedAt: string | null; nextDueAt: string | null; lastError: string | null; method: string }; }
+export interface Settings {
+ packageRevision?: number;
+ pmScheduler?: import('./operationalStatus').SchedulerState | null;
+ oeeState?: import('./operationalStatus').OeeState;
+ companyName: string; databaseMode: string; version: string; timezone: string; backupPolicy: string; automaticBackup?: { enabled: boolean; intervalHours: number; retentionCount: number | null; directory: string; running: boolean; lastCompletedAt: string | null; nextDueAt: string | null; lastError: string | null; method: string }; }

@@ -106,3 +106,71 @@
  .pm-paper .pm-table-section h4{color:#111}
  .pm-paper .pm-original{color:#222;background:#fff;border-color:#888}
 }
+
+/* Issued sheets and previews share the light paper surface. Keep archival print geometry. */
+@media screen {
+ body.pak-enterprise .pm-detail .pm-source-document { color: var(--pak-ink); }
+ body.pak-enterprise .pm-detail .pm-table-section { margin: 16px 0; }
+ body.pak-enterprise .pm-detail .pm-table-section h4 {
+  display: flex; align-items: center; gap: 9px; color: #172f4a; margin: 0 0 9px; font-size: 16px; font-weight: 600;
+ }
+ body.pak-enterprise .pm-detail .pm-table-section h4::before { content: ''; width: 4px; height: 17px; background: #1366b8; border-radius: 2px; }
+ body.pak-enterprise .pm-detail .pm-table-scroll { border-radius: 11px; border-color: #c9d7e5; max-height: 65vh; }
+ body.pak-enterprise .pm-execution .pm-table-scroll { max-height: none; overscroll-behavior: auto; }
+ body.pak-enterprise .pm-detail .pm-source-table { border-spacing: 0; color: #182f47; background: white; }
+ body.pak-enterprise .pm-detail .pm-source-table td {
+  border-color: #d7e2ee; background: #fff; padding: 11px 14px; vertical-align: middle;
+  color: #263d57; font-size: 14px; line-height: 1.85; white-space: pre-wrap;
+ }
+ body.pak-enterprise .pm-detail .pm-source-table .pm-activity-cell { color: #132d48; font-size: 15px; font-weight: 500; }
+ body.pak-enterprise .pm-detail .pm-source-table tr[data-heading] td {
+  background: #ebf1f8; color: #213e5c; font-weight: 600; font-size: 14px; padding-block: 9px;
+ }
+ body.pak-enterprise .pm-detail .pm-source-table tr:not([data-heading]):focus-within td { background: #f0f7ff; }
+ body.pak-enterprise .pm-detail .pm-source-table .pm-serial,
+ body.pak-enterprise .pm-detail [data-pm-stack] tr[data-heading] td:has(>span:only-child):first-child { min-width: 45px; }
+ body.pak-enterprise .pm-detail .pm-source-table .pm-serial > span {
+  display: inline-flex; align-items: center; justify-content: center; padding-inline: 5px;
+  min-width: 30px; height: 30px; border-radius: 9px; color: #245789; background: #e9f2fe; font-weight: 600;
+ }
+ body.pak-enterprise .pm-detail .pm-source-table .pm-value-cell { min-width: 225px; }
+ .pm-result-entry { position: relative; }
+ body.pak-enterprise .pm-detail .pm-result-input {
+  display: block; min-width: 0; min-height: 60px; padding: 8px 12px; font-size: 14px;
+  line-height: 1.65; color: #142d48; border: 1px solid #aebfd2; border-radius: 8px; background: white;
+ }
+ body.pak-enterprise .pm-detail .pm-result-entry[data-complete=true] .pm-result-input {
+  border-color: #94c6b8; background: #f4fcf9; color: #114f41; padding-left: 35px;
+ }
+ body.pak-enterprise .pm-detail .pm-result-entry .pm-result-input:focus {
+  outline: 2px solid #2475c6; outline-offset: 1px; background: white;
+ }
+ .pm-complete-mark { pointer-events: none; position: absolute; top: 11px; left: 10px; width: 19px; height: 19px; display: grid; place-items: center; background: #09735e; color: #fff; border-radius: 50%; }
+ .pm-complete-mark svg { stroke-width: 2.4; }
+ body.pak-enterprise .pm-detail .pm-source-document :is(.pm-cell-paragraphs p,td > span) { color: inherit; }
+ body.pak-enterprise .pm-detail .pm-source-document :is(.pm-source-paragraphs,.pm-original) { background: #f1f6fc; border-color: #c8d8e7; color: #233f5b; }
+ body.pak-enterprise .pm-detail :is(.pm-source-paragraph,.pm-source-paragraphs p,.pm-section-note,.pm-change-summary) { color: #314d68; font-size: 14px; line-height: 1.9; }
+}
+@media screen and (max-width: 740px) {
+ /* Every activity and its result stay together. Documents with spans retain horizontal scrolling. */
+ body.pak-enterprise .pm-execution [data-pm-stack] .pm-table-scroll { overflow: visible; border: none; }
+ body.pak-enterprise .pm-execution [data-pm-stack] :is(.pm-source-table,tbody) { display: block; min-width: 0; width: 100%; }
+ body.pak-enterprise .pm-execution [data-pm-stack] tr[data-heading] {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+ }
+ body.pak-enterprise .pm-execution [data-pm-stack] tr:not([data-heading]) {
+  display: grid; grid-template-columns: auto minmax(0,1fr); align-items: start; direction: rtl; padding: 12px;
+  border: 1px solid #c9d8e8; border-radius: 11px; background: #f8fafc; gap: 8px 10px; margin-bottom: 10px;
+ }
+ body.pak-enterprise .pm-execution [data-pm-stack] tr:not([data-heading]) > td {
+  display: block; border: 0; padding: 0; background: transparent; min-width: 0; max-width: none; grid-column: 1/-1;
+ }
+ body.pak-enterprise .pm-execution [data-pm-stack] tr:not([data-heading]) > .pm-serial { grid-area: 1 / 1; }
+ body.pak-enterprise .pm-execution [data-pm-stack] tr:has(.pm-serial) > td.pm-activity-cell { grid-column: 2; }
+ body.pak-enterprise .pm-execution [data-pm-stack] tr:has(.pm-serial) > td.pm-activity-cell:first-of-type,
+ body.pak-enterprise .pm-execution [data-pm-stack] tr:has(.pm-serial) > td.pm-serial + .pm-activity-cell { grid-row: 1; }
+ body.pak-enterprise .pm-execution [data-pm-stack] td[data-pm-label]:not(.pm-serial,.pm-activity-cell)::before {
+  content: attr(data-pm-label); display: block; color: #3e5671; font-weight: 500; font-size: 13px; margin-bottom: 4px;
+ }
+ body.pak-enterprise .pm-execution .pm-result-entry .pm-result-input { font-size: 16px; }
+}

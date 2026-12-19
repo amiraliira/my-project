@@ -2,10 +2,10 @@
 
 [Project README](../../README.md) · [Backend](../README.md) · [Optional OEE](../oee/README.md)
 
-The backend **PAK 2.0.0rc13, package revision 5** requires **core schema 13**.
+The backend **PAK 2.0.0rc13, package revision 6** requires **core schema 13**.
 Optional OEE uses module version **1**.
 
-After a verified backup, run the migration from your current core version to **13**. If the current database already uses core 12, run only [12 to 13](#core-12-to-13). The database owner runs migrations explicitly. Existing report categories, passwords, issued PM identities, archives and installed OEE data are preserved.
+**Already on core 13?** Skip migration SQL. Complete the [backup and data checks](../../deploy/README.md#existing-rc13-installation). For an older core, verify the backup and upgrade from the inspected version to **13**. If the current database already uses core 12, run only [12 to 13](#core-12-to-13). The database owner runs migrations explicitly. Existing report categories, passwords, issued PM identities, archives and installed OEE data are preserved.
 
 The application version, PostgreSQL version, core schema and OEE module version
 are independent. A single schema marker is a prerequisite, not proof of every
@@ -70,7 +70,7 @@ PAK_BACKUP_FILE="$PAK_SNAPSHOT_DIR/pak-before-core13-$PAK_BACKUP_STAMP.dump"
 Run the dump. Continue only if this command exits successfully:
 
 ```sh
-docker exec FanipakDB pg_dump -U admin -d pak_maintenance -Fc > "$PAK_BACKUP_FILE"
+( set -C && docker exec FanipakDB pg_dump -U admin -d pak_maintenance -Fc > "$PAK_BACKUP_FILE" )
 ```
 
 Use **no `-t` / `-it`** for a binary dump. Terminal allocation can damage the
@@ -80,9 +80,10 @@ is not success. Do not reuse an old filename or restore the original seed data.
 Check that the archive has content and a readable table of contents:
 
 ```sh
-test -s "$PAK_BACKUP_FILE"
-docker exec -i FanipakDB pg_restore --list < "$PAK_BACKUP_FILE" > "$PAK_BACKUP_FILE.list"
-sha256sum "$PAK_BACKUP_FILE" > "$PAK_BACKUP_FILE.sha256"
+test -s "$PAK_BACKUP_FILE" &&
+docker exec -i FanipakDB pg_restore --list < "$PAK_BACKUP_FILE" > "$PAK_BACKUP_FILE.list" &&
+sha256sum "$PAK_BACKUP_FILE" > "$PAK_BACKUP_FILE.sha256" &&
+sha256sum -c "$PAK_BACKUP_FILE.sha256" &&
 docker exec -i FanipakDB psql -X -v ON_ERROR_STOP=1 -U admin -d pak_maintenance < schema/inspect.sql > "$PAK_BACKUP_FILE.before.txt"
 ```
 
@@ -92,13 +93,16 @@ database. The following creates a unique rehearsal database; it does not overwri
 `pak_maintenance`. `admin` must have permission to create this rehearsal target.
 
 ```sh
-PAK_RESTORE_CHECK="pak_restore_check_$(date +%Y%m%d_%H%M%S)"
-docker exec FanipakDB createdb -U admin -T template0 "$PAK_RESTORE_CHECK"
-docker exec -i FanipakDB pg_restore -U admin --exit-on-error --no-owner --no-privileges -d "$PAK_RESTORE_CHECK" < "$PAK_BACKUP_FILE"
+PAK_RESTORE_CHECK="pak_restore_check_$(date +%Y%m%d_%H%M%S)" &&
+test -s "$PAK_BACKUP_FILE" &&
+sha256sum -c "$PAK_BACKUP_FILE.sha256" &&
+docker exec FanipakDB createdb -U admin -T template0 "$PAK_RESTORE_CHECK" &&
+docker exec -i FanipakDB pg_restore -U admin --exit-on-error --no-owner --no-privileges -d "$PAK_RESTORE_CHECK" < "$PAK_BACKUP_FILE" &&
 docker exec -i FanipakDB psql -X -v ON_ERROR_STOP=1 -U admin -d "$PAK_RESTORE_CHECK" < schema/inspect.sql > "$PAK_BACKUP_FILE.restored.txt"
 ```
 
-Expected: restore exits zero; inspection of the restored database shows the same
+Run the whole block together. A failed database creation must stop the restore.
+Expect a zero exit code and confirm that inspection of the restored database shows the same
 core/OEE markers, ten recorded table counts, account count and password-hash
 fingerprint as `before.txt`. Database name and ownership/privileges can differ in
 this rehearsal because `--no-owner --no-privileges` was intentional. Do not point
@@ -343,7 +347,7 @@ imports PM files, migrates data or changes a password. Interpret the result:
 
 Keep the diagnostic output private when it contains installation details. Then
 use the [foreground startup and health check](../README.md#4-start-in-the-foreground).
-For this delivery, expect **2.0.0rc13, revision 5, API 8 and core schema 13**;
+For this delivery, expect **2.0.0rc13, revision 6, API 8 and core schema 13**;
 rc12/API 7/core 10 output identifies an older backend. Successful startup and the
 matching health response remain required after the read-only diagnostic.
 

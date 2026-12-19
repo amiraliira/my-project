@@ -1,8 +1,4 @@
 """Real SQL transactions over disposable synthetic fixtures; no company data."""
-import os
-from pathlib import Path
-import shutil
-import sqlite3
 import threading
 import unittest
 from decimal import Decimal
@@ -11,7 +7,7 @@ from unittest.mock import patch
 from historical_workflow_fixtures import seed_historical_return
 
 from pak_maintenance.common import ApiError, User
-from pak_maintenance.database import Database, DatabaseConfig
+from pak_maintenance.database import Database
 from pak_maintenance.work_service import WorkService
 from pak_maintenance.consumption_service import ConsumptionService, capture
 from pak_maintenance.performance_service import PerformanceService
@@ -19,32 +15,6 @@ from pak_maintenance.reporting_service import ReportingService
 from pak_maintenance.quantity import units, value
 from pak_maintenance.score_facts import participant_score, round_score, decimal_add, stored_decimal
 from pg_test_support import assert_database_constraints, fresh_database
-
-
-SCHEMA = """
-CREATE TABLE users(id TEXT PRIMARY KEY,code TEXT NOT NULL,name TEXT NOT NULL,role TEXT NOT NULL,specialty TEXT NOT NULL,active INTEGER NOT NULL,password_hash TEXT DEFAULT '',session_epoch INTEGER DEFAULT 0);
-CREATE TABLE assets(id TEXT PRIMARY KEY,code TEXT,name TEXT,hall TEXT,line TEXT,body TEXT);
-CREATE TABLE parts(id TEXT PRIMARY KEY,code TEXT,name TEXT,unit TEXT,unit_cost NUMERIC,version INTEGER DEFAULT 1,specification TEXT DEFAULT '');
-CREATE TABLE orders(id TEXT PRIMARY KEY,number TEXT UNIQUE,version INTEGER NOT NULL,workflow_revision INTEGER NOT NULL,type TEXT,status TEXT,asset_id TEXT REFERENCES assets(id),created_by TEXT REFERENCES users(id),assignee_id TEXT REFERENCES users(id),work_date TEXT,due_date TEXT,body TEXT,title TEXT,description TEXT,duration_minutes INTEGER,created_at TEXT,updated_at TEXT);
-CREATE TABLE participants(order_id TEXT REFERENCES orders(id),person_id TEXT REFERENCES users(id),minutes INTEGER CHECK(minutes>0),specialty TEXT,PRIMARY KEY(order_id,person_id));
-CREATE TABLE participant_grading_policies(order_id TEXT REFERENCES orders(id),revision INTEGER,person_id TEXT REFERENCES users(id),specialty TEXT,role_at_submission TEXT,policy TEXT,created_at TEXT,PRIMARY KEY(order_id,revision,person_id));
-CREATE TABLE order_parts(order_id TEXT REFERENCES orders(id),part_id TEXT REFERENCES parts(id),quantity NUMERIC,quantity_units BIGINT CHECK(quantity_units>0),PRIMARY KEY(order_id,part_id));
-CREATE TABLE request_claims(actor_id TEXT REFERENCES users(id),request_key TEXT,order_id TEXT REFERENCES orders(id),payload_hash TEXT,PRIMARY KEY(actor_id,request_key));
-CREATE TABLE approvals(id TEXT PRIMARY KEY,order_id TEXT REFERENCES orders(id),revision INTEGER,stage TEXT,specialty TEXT,decision TEXT,coefficient NUMERIC,reason TEXT,actor_id TEXT REFERENCES users(id),created_at TEXT);
-CREATE TABLE participant_scores(order_id TEXT REFERENCES orders(id),revision INTEGER,person_id TEXT REFERENCES users(id),specialty TEXT,coefficient NUMERIC CHECK(coefficient>=0 AND coefficient<=3),actor_id TEXT REFERENCES users(id),approval_id TEXT REFERENCES approvals(id),created_at TEXT,PRIMARY KEY(order_id,revision,person_id));
-CREATE TABLE participant_head_scores(order_id TEXT REFERENCES orders(id),revision INTEGER,person_id TEXT REFERENCES users(id),specialty TEXT,coefficient TEXT,actor_id TEXT REFERENCES users(id),approval_id TEXT REFERENCES approvals(id),created_at TEXT,PRIMARY KEY(order_id,revision,person_id));
-CREATE TABLE audit(id TEXT PRIMARY KEY,actor_id TEXT REFERENCES users(id),actor_name TEXT,action TEXT,entity TEXT,entity_id TEXT,details TEXT,created_at TEXT);
-CREATE TABLE completed_scores(order_id TEXT REFERENCES orders(id),revision INTEGER,person_id TEXT REFERENCES users(id),supervisor_coefficient NUMERIC,head_coefficient NUMERIC,score_raw TEXT,score_cents BIGINT,source TEXT,head_coefficient_exact TEXT,PRIMARY KEY(order_id,revision,person_id));
-CREATE TABLE part_consumptions(id TEXT PRIMARY KEY,order_id TEXT REFERENCES orders(id),part_id TEXT REFERENCES parts(id),approval_id TEXT REFERENCES approvals(id),revision INTEGER CHECK(revision>0),quantity_units BIGINT CHECK(quantity_units>0),part_code TEXT,part_name TEXT,unit TEXT,order_number TEXT,executed_at TEXT,approved_at TEXT,actor_id TEXT REFERENCES users(id),actor_name TEXT,UNIQUE(order_id,part_id));
-CREATE TABLE part_consumption_totals(part_id TEXT PRIMARY KEY REFERENCES parts(id),quantity_units BIGINT CHECK(quantity_units>0),report_count BIGINT CHECK(report_count>0));
-CREATE TABLE pm_weekly_occurrences(order_id TEXT PRIMARY KEY REFERENCES orders(id),supervisor_id TEXT REFERENCES users(id),end_utc TEXT,executed_at TEXT,submitted_at TEXT);
-CREATE TABLE pm_responsibility_transfers(id TEXT PRIMARY KEY,order_id TEXT REFERENCES pm_weekly_occurrences(order_id),order_version INTEGER,from_supervisor_id TEXT REFERENCES users(id),to_supervisor_id TEXT REFERENCES users(id),actor_id TEXT REFERENCES users(id),reason TEXT,created_at TEXT,UNIQUE(order_id,order_version));
-CREATE TABLE pm_weekly_assets(order_id TEXT REFERENCES orders(id),asset_id TEXT REFERENCES assets(id));
-CREATE TABLE plans(id TEXT PRIMARY KEY,asset_id TEXT REFERENCES assets(id),interval_days INTEGER,next_due TEXT,version INTEGER,active INTEGER,body TEXT);
-CREATE TABLE pm_occurrences(plan_id TEXT REFERENCES plans(id),due_date TEXT,order_id TEXT REFERENCES orders(id),PRIMARY KEY(plan_id,due_date));
-CREATE INDEX ix_work_date ON orders(status,work_date);
-CREATE INDEX ix_participant_person ON participants(person_id,order_id);
-"""
 
 
 def seed_workflow(test):
@@ -73,27 +43,13 @@ def seed_workflow(test):
 
 
 def set_up_postgresql_workflow(test):
-    config, _ = fresh_database(test, prefix="workflow")
+    config, test.owner_db = fresh_database(test, prefix="workflow")
     test.db = Database(config)
     seed_workflow(test)
 
 
 class WorkflowCase(unittest.TestCase):
-    def setUp(self):
-        self.directory = Path(__file__).resolve().parent / ".workflow-fixtures" / uuid4().hex
-        self.directory.mkdir(parents=True, mode=0o755)
-        self.path = self.directory / "synthetic.db"
-        raw = sqlite3.connect(self.path)
-        raw.executescript(getattr(self, "schema", SCHEMA))
-        raw.close()
-        self.db = Database(DatabaseConfig(provider="sqlite", database=str(self.path), development=True))
-        seed_workflow(self)
-
-    def tearDown(self):
-        shutil.rmtree(self.directory)
-        parent = self.directory.parent
-        if parent.exists() and not any(parent.iterdir()):
-            parent.rmdir()
+    setUp = set_up_postgresql_workflow
 
     def body(self, people=("m1", "m2", "e1"), quantity="1.000001"):
         return {"type": "EM", "assetId": "asset", "title": "تعمیر پمپ", "description": "تعویض بلبرینگ", "workDate": "2026-10-10", "startTime": "08:00", "endTime": "09:00", "participants": [{"personId": p, "minutes": 60} for p in people], "parts": [{"partId": "part", "quantity": Decimal(quantity)}], "checklist": [], "downtimeMinutes": 15}
@@ -310,9 +266,10 @@ class WorkflowCase(unittest.TestCase):
 
     def test_final_approval_is_atomic_if_score_capture_fails(self):
         row = self.ready_head()
-        with self.db.transaction() as c:
-            c.execute("CREATE TRIGGER fail_score BEFORE INSERT ON completed_scores BEGIN SELECT RAISE(ABORT,'synthetic failure'); END")
-        with self.assertRaises(sqlite3.IntegrityError):
+        from psycopg.errors import CheckViolation
+        with self.owner_db.transaction() as c:
+            c.execute("ALTER TABLE completed_scores ADD CONSTRAINT qa_fail_score CHECK (false)")
+        with self.assertRaises(CheckViolation):
             self.work.decision(self.users["head"], row["id"], self.head_body(row, 3))
         current = self.work.get(self.users["head"], row["id"])
         self.assertEqual((current["version"], current["status"]), (row["version"], "head"))
@@ -437,10 +394,28 @@ class WorkflowCase(unittest.TestCase):
         self.assertEqual(dashboard["score"], all_report["totals"]["score"])
 
     def test_weekly_pm_owner_scope_and_fail_closed_without_pm_adapter(self):
-        row = self.work.save(self.users["m1"], self.body(people=("m1",)))
-        with self.db.transaction() as c:
-            c.execute("UPDATE orders SET assignee_id='m1' WHERE id=:id", {"id": row["id"]})
-            c.execute("INSERT INTO pm_weekly_occurrences(order_id,supervisor_id,end_utc) VALUES(:id,'sm','2030-01-01T00:00:00+00:00')", {"id": row["id"]})
+        from pak_maintenance.pm_service import PmService
+        from pak_maintenance import pm_form_info
+        from test_pm_service import INSTANT
+        pm = PmService(self.db, self.work)
+        self.work.pm_service = pm
+        head = self.users["head"]
+        template = pm.create_template(head, dict(requestKey=uuid4().hex, title="بازدید پمپ",
+            hall="فرایند", specialty="مکانیک", period="ماهانه", activities=["بررسی نشتی"]))
+        plan_id = template["planId"]
+        pm.edit_plan(head, plan_id, dict(version=pm.plan(head, plan_id)["version"],
+            reason="برنامهٔ آزمایشی", assetId="asset", supervisorId="sm", startDate="2026-09-23",
+            slots=[dict(month=7, week=1)], active=True, mappingConfirmed=True), INSTANT)
+        self.assertEqual(pm.generate(INSTANT), 1)
+        with self.db.connect() as c:
+            identifier = c.scalar("SELECT order_id FROM pm_weekly_occurrences")
+            cells = pm_form_info.cells(pm.issued_template(c, identifier))
+        assigned = pm.assign(self.users["sm"], identifier, dict(version=1, assigneeId="m1"))
+        assigned.update(description="بازدید طبق برگه انجام شد", workDate="2026-09-26",
+                        startTime="08:00", endTime="09:00", participants=[dict(personId="m1", minutes=60)],
+                        parts=[], checklist=[], pmResults={cell["id"]: "سالم" for cell in cells if cell.get("editable")})
+        row = self.work.save(self.users["m1"], assigned, identifier)
+        self.work.pm_service = None
         with self.assertRaises(ApiError) as error:
             self.work.get(self.users["sm2"], row["id"])
         self.assertEqual(error.exception.status, 403)
@@ -491,7 +466,7 @@ class WorkflowCase(unittest.TestCase):
         body = self.body(people=("m1",))
         with self.db.transaction() as c:
             for index in range(199):
-                c.execute("INSERT INTO parts(id,code,name,unit) VALUES(:id,:code,'قطعه','عدد')", {"id": f"part{index}", "code": f"P{index:04d}"})
+                c.execute("INSERT INTO parts(id,code,name,unit,specification) VALUES(:id,:code,'قطعه','عدد','')", {"id": f"part{index}", "code": f"P{index:04d}"})
         body["parts"] = [{"partId": "part", "quantity": Decimal("0.000001")}] + [{"partId": f"part{index}", "quantity": Decimal("0.000001")} for index in range(199)]
         row = self.work.save(self.users["m1"], body)
         row = self.work.submit(self.users["m1"], row["id"], row["version"])

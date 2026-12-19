@@ -18,7 +18,8 @@ def check(*, config=False):
         "requirements.txt", "src/pak_maintenance/__init__.py",
         "src/pak_maintenance/settings.py",
         "src/pak_maintenance/application.py", "src/pak_maintenance/api.py",
-        "schema/release-policy.json",
+        "schema/release-policy.json", "src/pak_maintenance/oee_status.py",
+        "tools/check_database.py", "tools/check_continuity.py",
     )
     for name in required:
         if not (BACKEND / name).is_file():
@@ -84,6 +85,8 @@ def check(*, config=False):
             # Unknown third-party/OS errors may contain input; do not echo them.
             return ["Application configuration validation failed. Check public URL, runtime paths and backup settings against README.md; private values were not printed."]
         print("[INFO] Configured PostgreSQL login: " + settings.database.user)
+        print("[INFO] PM scheduling: " + ("enabled" if settings.scheduling_enabled else "disabled"))
+        print("[INFO] Automatic backups: " + ("enabled" if settings.automatic_backup_enabled else "disabled"))
         print("[INFO] Database login privileges and schema are checked at application startup, not by this local preflight.")
         if not (Path(settings.seed_directory) / "pm-import.json").is_file():
             errors.append("PAK_PM_SEED_DIR must contain the existing pm-import.json file.")

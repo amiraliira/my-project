@@ -13,12 +13,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from uuid import uuid4
 
-from .common import ApiError, User, audit, decimal_value, dumps, loads, now, page_bounds, parse_date, strict_int, text
+from .common import ApiError, User, audit, decimal_value, dumps, loads, now, page_bounds, strict_int, text
 from .network_policy import validate_file_path
 from .quantity import value as quantity_value
 from .security import ROLES, hash_password, require
 from .permissions import CHIEFS, PERSONNEL_ADMINISTRATORS
 from .work_categories import WORK_TYPES, is_general_asset, physical_asset_sql
+from .work_service import WorkService
 
 
 _EDIT_ROLES = ("admin", "head", "manager", "planner")
@@ -514,17 +515,32 @@ class MasterDataService:
         require(user)
         page, size = page_bounds(page, page_size)
         search = _search(q)
-        expression = "json_extract(p.body,'$.assigneeId')" if self.db.is_sqlite else "p.body::jsonb->>'assigneeId'"
+        # A corrupt archived document must neither break the listing nor
+        # bypass the supervisor's scope. An unreadable owner cannot match.
+        expression = ("CASE WHEN json_valid(p.body) THEN json_extract(p.body,'$.assigneeId') END"
+                      if self.db.is_sqlite else
+                      "CASE WHEN pg_input_is_valid(p.body,'jsonb') THEN p.body::jsonb->>'assigneeId' END")
         where = " WHERE 1=1"
         if user.role == "supervisor":
-            where += " AND EXISTS(SELECT 1 FROM users person WHERE person.id=" + expression + " AND person.specialty=:specialty)"
+            where += " AND assigned.specialty=:specialty"
         if search:
             where += " AND (LOWER(p.body) LIKE :search ESCAPE '~' OR LOWER(a.name) LIKE :search ESCAPE '~')"
         source = " FROM plans p JOIN assets a ON a.id=p.asset_id LEFT JOIN users assigned ON assigned.id=" + expression
         args = {"specialty": user.specialty, "search": search, "size": size if paged else 1001, "offset": (page - 1) * size if paged else 0}
         with self.db.transaction(write=False) as c:
-            rows = c.query("SELECT p.body,a.name,assigned.name AS assignee_name" + source + where + " ORDER BY p.next_due,p.id LIMIT :size OFFSET :offset", args)
-            items = [dict(loads(row["body"]), assetName=row["name"], assigneeName=row["assignee_name"]) for row in rows]
+            rows = c.query("SELECT p.*,a.name,assigned.name AS assignee_name" + source + where +
+                           " ORDER BY p.next_due,p.id LIMIT :size OFFSET :offset", args)
+            items = []
+            for row in rows:
+                body, issue = WorkService.read_legacy_plan(row)
+                item = dict(body, id=row["id"], version=row["version"], assetId=row["asset_id"],
+                            intervalDays=row["interval_days"], nextDueDate=row["next_due"],
+                            active=bool(row["active"]), assetName=row["name"], assigneeName=row["assignee_name"])
+                if issue:
+                    item["issue"] = issue
+                    if not body:
+                        item.update(title="اطلاعات برنامه نیاز به بررسی دارد", checklist=[], assigneeId="")
+                items.append(item)
             return _page(items, page, size, c.scalar("SELECT COUNT(*)" + source + where, args)) if paged else _legacy(items)
 
     def save_plan(self, user, body, plan_id=None):
@@ -534,7 +550,7 @@ class MasterDataService:
         body = _body(body)
         creating = plan_id is None
         identifier = str(uuid4()) if creating else text(plan_id, maximum=100, field="شناسه برنامه")
-        due = parse_date(body.get("nextDueDate")).isoformat()
+        due = body.get("nextDueDate")
         checklist = body.get("checklist")
         if not isinstance(checklist, list) or not 1 <= len(checklist) <= 200 or any(not isinstance(item, dict) for item in checklist):
             raise ApiError(400, "برنامه PM باید بین ۱ تا ۲۰۰ فعالیت معتبر داشته باشد.")
@@ -544,11 +560,15 @@ class MasterDataService:
                   "nextDueDate": due, "assigneeId": _field(body, "assigneeId", 60, 1), "checklist": [{"text": _field(item, "text", 500, 1), "done": False} for item in checklist], "active": _flag(body.get("active"))}
         def operation(c):
             _actor(c, user, CHIEFS)
-            existing = None if creating else c.one("SELECT body,version FROM plans WHERE id=:id", {"id": identifier})
+            existing = None if creating else c.one("SELECT body,version,next_due FROM plans WHERE id=:id", {"id": identifier})
             if not creating and existing is None:
                 raise ApiError(404, "برنامه پیدا نشد.")
             if existing and existing["version"] != previous:
                 raise ApiError(409, "برنامه هم‌زمان تغییر کرده است؛ تازه‌سازی کنید.")
+            # A head can retire a bad legacy plan without inventing a date.
+            # Creation, date changes and reactivation use the issuance rule.
+            if creating or result["active"] or due != existing["next_due"]:
+                WorkService.date(due, "موعد")
             if existing and user.role == "supervisor":
                 old_assignee = loads(existing["body"]).get("assigneeId", "")
                 if not c.scalar("SELECT COUNT(*) FROM users WHERE id=:id AND specialty=:specialty", {"id": old_assignee, "specialty": user.specialty}):

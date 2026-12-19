@@ -1,18 +1,63 @@
 import {useRef,useState} from 'react';
 import {post} from './api';
+import PlanResponsibility from './PmPlanResponsibility';
 import {recurrenceLabel} from './pmSchedule';
 import type {PmRecurrence} from './pmSchedule';
 import {JalaliDate} from './JalaliDate';
 import type {PageProps} from './Orders';
+import type {Role} from './types';
 import {ErrorBox,Field,Icon,Loading,Modal,SearchInput,dateFa,errorText,num,requestId,todayIso,useResource} from './ui';
 
-interface SetupItem {mappingConfirmed:boolean;planId:string;templateId:string;version:number;title:string;hall:string;specialty:string;period:string;recurrence?:PmRecurrence;periodInfo?:{intervalDays?:number};missingMemberCodes?:string[];ready:boolean;active:boolean;supervisorName:string;slots:{month:number;week:number}[];blockedReasons:string[];dueThisWeek:number;openVisitStarts?:string[];startDate?:string;}
-export interface SetupInfo {today:string;currentWeekStart:string;defaultStartDate:string;workerEnabled:boolean;summary:{total:number;active:number;ready:number;readyDueThisWeek:number;needsReview:number;issued:number;};items:SetupItem[];}
-export function PmSetupBanner({refresh,open,canActivate=true}:{refresh:number;open:()=>void;canActivate?:boolean}) {
+interface SetupItem {
+ needsSupervisorTransfer?:boolean;
+ supervisorId?:string|null;
+ previousSupervisorName?:string;
+ previousSupervisorCode?:string;
+ mappingConfirmed:boolean;planId:string;templateId:string;version:number;title:string;hall:string;specialty:string;period:string;recurrence?:PmRecurrence;periodInfo?:{intervalDays?:number};missingMemberCodes?:string[];ready:boolean;active:boolean;supervisorName:string;slots:{month:number;week:number}[];blockedReasons:string[];dueThisWeek:number;openVisitStarts?:string[];startDate?:string;}
+export interface SetupInfo {today:string;currentWeekStart:string;defaultStartDate:string;workerEnabled:boolean;summary:{supervisorBlocked?:number;total:number;active:number;ready:number;readyDueThisWeek:number;needsReview:number;issued:number;};items:SetupItem[];}
+interface BannerProps {
+ refresh:number;
+ open:(review?:boolean)=>void;
+ role:Role;
+}
+
+export function PmSetupBanner(props:BannerProps) {
+ // Supervisors may propose a form but cannot read the plant-wide setup summary.
+ if(!['head','manager','planner','admin'].includes(props.role))return null;
+ return <SetupSummary {...props}/>;
+}
+
+function SetupSummary({refresh,open,role}:BannerProps) {
+ const canActivate=role==='head';
  const resource=useResource<Omit<SetupInfo,'items'>|null>('/pm/setup?summary=true',null);
  // Component is remounted with a new key after every saved lifecycle/schedule.
  const d=resource.data;
- return <section className="pm-setup-banner" aria-label="وضعیت زمان‌بندی PM" data-refresh={refresh}><div><h3>{d?d.summary.active?`${num(d.summary.active,0)} برنامهٔ بازدید فعال است`:'برنامهٔ PM هنوز فعال نشده است':'وضعیت برنامهٔ بازدید'}</h3><ErrorBox text={resource.error} retry={resource.reload}/><p>{d?d.summary.active?`${num(d.summary.issued,0)} برگه صادر شده است. برنامه‌های آمادهٔ باقی‌مانده را می‌توانید راه‌اندازی کنید.`:'برنامه‌ها و اصل فرم‌ها حفظ شده‌اند؛ برای شروع نهایی، رئیس تاریخ شروع را تعیین و برنامه‌ها را فعال کند.':'در حال بررسی برنامه‌ها…'}</p>{d&&<p>{num(d.summary.ready,0)} برنامه آمادهٔ راه‌اندازی · {num(d.summary.needsReview,0)} برگه نیازمند تنظیم · {num(d.summary.readyDueThisWeek,0)} برگهٔ آماده برای هفتهٔ جاری</p>}{d&&!d.workerEnabled&&<p className="pm-message warning">صدور خودکار در تنظیمات سرور خاموش است؛ اجرای دستی به‌تنهایی جای زمان‌بند را نمی‌گیرد.</p>}</div><button className="button primary" onClick={open} disabled={resource.loading}><Icon name="plans"/>{canActivate?'راه‌اندازی برنامه‌ها':'وضعیت برنامه‌ها'}</button></section>;
+ return <section className="pm-setup-banner" aria-label="وضعیت زمان‌بندی PM" data-refresh={refresh}>
+  <div className="pm-setup-overview">
+   <h3><Icon name="plans" size={22}/>وضعیت برنامه‌های بازدید</h3>
+   <ErrorBox text={resource.error} retry={resource.reload}/>
+   {!d && resource.loading && <p>در حال بررسی برنامه‌ها…</p>}
+   {d && <dl className="pm-setup-counts">
+    <div><dt>فعال</dt><dd>{num(d.summary.active,0)}</dd></div>
+    <div><dt>برگهٔ صادرشده</dt><dd>{num(d.summary.issued,0)}</dd></div>
+    <div><dt>آمادهٔ راه‌اندازی</dt><dd>{num(d.summary.ready,0)}</dd></div>
+    <div className={d.summary.needsReview ? 'attention' : ''}><dt>نیازمند تنظیم</dt><dd>{num(d.summary.needsReview,0)}</dd></div>
+    <div><dt>آمادهٔ این هفته</dt><dd>{num(d.summary.readyDueThisWeek,0)}</dd></div>
+   </dl>}
+   <button className="button primary" onClick={()=>open()} disabled={resource.loading}>
+    {canActivate?'راه‌اندازی برنامه‌ها':'وضعیت برنامه‌ها'}<Icon name="arrow" size={16}/>
+   </button>
+  </div>
+  {d && !d.summary.active && <p>برای شروع، رئیس فنی باید تاریخ شروع را تعیین و برنامه‌ها را فعال کند.</p>}
+  {!!d?.summary.supervisorBlocked && <div className="pm-message warning" role="status">
+   <Icon name="warning" size={20}/>
+   <p>{num(d.summary.supervisorBlocked,0)} برنامهٔ فعال سرپرست معتبر ندارد. صدور نوبت‌های این برنامه‌ها متوقف است.</p>
+   <button type="button" className="button secondary small" onClick={()=>open(true)}>
+    {canActivate?'اصلاح مسئول برنامه‌ها':'مشاهدهٔ برنامه‌ها'}
+   </button>
+  </div>}
+  {d&&!d.workerEnabled&&<p className="pm-message warning">صدور خودکار در تنظیمات سرور خاموش است. اجرای دستی فقط نوبت‌های فعلی را صادر می‌کند.</p>}
+ </section>;
 }
 export function PmSetup({context,close,saved,openPlan,showNeedsReview=false,savedPlanId}:{context:PageProps;close:()=>void;saved:()=>void;openPlan:(id:string)=>void;showNeedsReview?:boolean;savedPlanId?:string}) {
  const resource=useResource<SetupInfo|null>('/pm/setup',null),[selected,setSelected]=useState<Set<string>|null>(null),[startDate,setStartDate]=useState(todayIso()),[activationConfirmed,setActivationConfirmed]=useState(false),[q,setQ]=useState(''),[visible,setVisible]=useState(50),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -25,13 +70,34 @@ export function PmSetup({context,close,saved,openPlan,showNeedsReview=false,save
  const saveStatus=savedItem
   ? `تنظیمات «${savedItem.title}» ذخیره شد. ${!savedItem.ready?'این برگه هنوز نیازمند تنظیم است.':savedItem.active?'برنامه فعال است.':'برگه آمادهٔ راه‌اندازی است.'}`
   : data?'تغییرات ذخیره شد. این برگه در فهرست فعلی راه‌اندازی نیست.':'تغییرات ذخیره شد. وضعیت برگه پس از دریافت فهرست مشخص می‌شود.';
+ const [transfer,setTransfer]=useState<SetupItem|null>(null);
+ if(transfer&&canEdit) {
+  return <PlanResponsibility item={{
+    id:transfer.planId,title:transfer.title,hall:transfer.hall,specialty:transfer.specialty,
+    version:transfer.version,supervisorId:transfer.supervisorId,supervisorName:transfer.previousSupervisorName,
+    supervisorCode:transfer.previousSupervisorCode,
+   }} close={()=>setTransfer(null)} refresh={()=>{saved();resource.reload();}} saved={()=>{
+    setTransfer(null);
+    setActivationConfirmed(false);
+    setResult(null);
+    setError('');
+    saved();
+    resource.reload();
+    context.notify('مسئول برنامه تغییر کرد. نوبت‌های قبلاً صادرشده تغییری نکردند.');
+   }}/>;
+ }
  const reviewSection=data&&<details className="pm-source-details pm-setup-blocked" open={needsReviewOpen} onToggle={event=>setNeedsReviewOpen(event.currentTarget.open)}>
   <summary>{num(data.summary.needsReview,0)} برگه نیازمند تنظیم جداگانه</summary>
-  {data.items.filter(item=>!item.ready).map(item=><div key={item.planId} className="pm-retired-row">
+  {data.items.filter(item=>!item.ready)
+    .sort((a,b)=>Number(!!b.needsSupervisorTransfer)-Number(!!a.needsSupervisorTransfer))
+    .map(item=><div key={item.planId} className="pm-retired-row">
    <div><strong>{item.title}</strong><small>{item.hall} · {item.specialty} · {item.period}</small><p>{item.blockedReasons.join(' ')}</p>
    {!!item.periodInfo?.intervalDays&&<small>برای فاصلهٔ دقیق، دورهٔ «هر {num(item.periodInfo.intervalDays,0)} روز» را انتخاب کنید.</small>}
    {!!item.missingMemberCodes?.length&&!item.mappingConfirmed&&<small>کدهای نیازمند بررسی در شناسنامه <bdi dir="ltr">{item.missingMemberCodes.join('، ')}</bdi></small>}</div>
-   <button className="button secondary small" disabled={busy} onClick={()=>openPlan(item.planId)}>تنظیم این برگه</button>
+   {item.needsSupervisorTransfer?
+    canEdit?<button type="button" className="button secondary small" disabled={busy||resource.refreshing}
+      onClick={()=>setTransfer(item)}>اصلاح مسئول برنامه</button>:<small>نیازمند تعیین سرپرست توسط رئیس</small>:
+    <button className="button secondary small" disabled={busy} onClick={()=>openPlan(item.planId)}>تنظیم این برگه</button>}
   </div>)}
   {!data.summary.needsReview&&<p className="pm-section-note">هیچ برگه‌ای نیازمند تنظیم نیست.</p>}
  </details>;

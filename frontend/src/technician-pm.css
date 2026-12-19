@@ -1,34 +1,191 @@
-.technician-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 20px;padding:6px;border:1px solid #344454;border-radius:14px;background:#18232e}
-.technician-tabs>button{display:flex;align-items:center;justify-content:center;gap:10px;min-width:0;min-height:62px;padding:13px 16px;border:1px solid transparent;border-radius:10px;background:transparent;color:#aebfcc;font:inherit;font-size:15px;font-weight:600;cursor:pointer}
-.technician-tabs>button.active{border-color:#3d9f96;background:#194641;color:#bcf7ec;box-shadow:0 2px 9px #0a191b33}
-.technician-tabs>button.has-overdue{color:#f5c18b;border-color:#936541}.technician-tabs>button.has-overdue.active{background:#453525}.technician-tabs>button.has-overdue .technician-tab-count{background:#e4a86b;color:#2d241b}
-.technician-tabs>button:hover{color:#e6f6f2}.technician-tabs>button:focus-visible,.technician-pm-filters>button:focus-visible{outline:2px solid #4bd8c6;outline-offset:3px}
-.technician-tab-count{display:inline-flex;align-items:center;justify-content:center;min-width:25px;height:25px;padding:0 6px;border-radius:8px;background:#39caba;color:#102e2b;font-size:12px}
-.technician-tab-panel[hidden],.technician-pm-inbox[hidden]{display:none!important}.technician-tab-panel{min-width:0}
-.technician-pm-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:18px}
-.technician-pm-heading h2{margin:0 0 8px;font-size:17px;color:#e2edf4}.technician-pm-heading p{margin:0;font-size:12px;color:#aebecb;line-height:2}
-.technician-pm-refresh{display:inline-flex;align-items:center;gap:6px;color:#92cfbe;font-size:10px;line-height:1.9}
-.technician-pm-refresh i{width:7px;height:7px;border-radius:50%;background:#3ccbb4;flex-shrink:0}
-.technician-pm-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 17px}
-.technician-pm-filters>button{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0;min-height:45px;padding:10px 7px;border:1px solid #3f5263;border-radius:9px;background:#263543;color:#bdcbd5;font:inherit;font-size:12px;cursor:pointer;line-height:1.8}
-.technician-pm-filters>button.active{background:#234940;border-color:#46ab97;color:#bcf2e6}.technician-pm-filters>button>span{display:inline-flex;align-items:center;justify-content:center;min-width:23px;height:23px;padding:0 5px;border-radius:6px;background:#122a2e;color:#c7ede4;font-size:11px}
-.technician-pm-overdue-filter{margin:0 0 16px;color:#ebc494;font-size:12px}
-.technician-pm-card{padding:18px;margin-top:12px;border:1px solid #405363;border-radius:11px;background:#24323f;min-width:0}
-.technician-pm-card.overdue{border-color:#966446;background:#332f2b}.technician-pm-card.returned{border-color:#936d48}
-.technician-pm-card-title{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px;min-width:0}
-.technician-pm-icon{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:43px;height:43px;border-radius:10px;background:#18433e;color:#72dfce}
-.technician-pm-card-title>div{min-width:0}.technician-pm-card h3{margin:0 0 5px;color:#e0edf3;font-size:14px;line-height:1.9;overflow-wrap:anywhere}.technician-pm-card p{margin:0;color:#aebfcc;font-size:11px;line-height:2;overflow-wrap:anywhere}
-.technician-pm-card-meta{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0 15px;font-size:12px;color:#bfd0db;line-height:1.9}.technician-pm-card-meta b{font-weight:600;color:#e0eaf0}
-.technician-pm-state{display:inline-flex;padding:4px 9px;border-radius:7px;background:#1c4240;color:#ade9dd;font-size:11px}.technician-pm-card.overdue .technician-pm-state,.technician-pm-card.returned .technician-pm-state{background:#57432b;color:#f3cda1}
-.technician-pm-card p.technician-pm-card-hint{margin:0 0 13px;color:#e4c19c}.technician-pm-card>.button{min-height:43px;gap:9px;font-size:12px}
-.pm-execution-header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:13px}.pm-execution-header h2{margin:0 0 8px;line-height:1.9;font-size:17px}.pm-execution-header p{margin:0;color:#b0c7d3;font-size:12px;line-height:2}
-.pm-execution-help{padding:12px 14px;background:#203c40;border:1px solid #3b5e63;border-radius:9px;font-size:12px;color:#bedddc;line-height:2;margin:14px 0}
-.pm-execution-time{border:1px solid #405b6b;border-radius:10px;padding:16px;background:#243542;margin:20px 0 16px;min-width:0}.pm-execution-time h3{font-size:14px;margin:0 0 14px;color:#d5e9ee}.pm-execution-time .pm-execution-row{margin-bottom:13px}
-.pm-execution-footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:8px}.pm-execution-footer .button{min-height:44px}.pm-execution-time .field textarea{line-height:2}
-@media(max-width:600px){
- .technician-tabs{gap:6px;padding:5px;margin-bottom:16px}.technician-tabs>button{font-size:14px;gap:7px;min-height:58px;padding:11px 7px}.technician-tab-count{height:23px;min-width:23px;font-size:11px}
- .technician-pm-inbox{padding:17px 13px}.technician-pm-heading{gap:8px}.technician-pm-heading h2{font-size:16px}.technician-pm-heading p{font-size:11px}
- .technician-pm-filters{gap:5px}.technician-pm-filters>button{font-size:10px;gap:4px;flex-wrap:wrap;padding:9px 5px;min-height:51px}.technician-pm-filters>button>span{font-size:10px;height:21px;min-width:21px}
- .technician-pm-card{padding:14px 12px}.technician-pm-card-title{gap:9px}.technician-pm-icon{width:35px;height:35px;border-radius:8px}.technician-pm-card h3{font-size:13px}.technician-pm-card>.button{width:100%;justify-content:center;font-size:12px}
- .technician-pm-card-meta{display:grid;gap:8px;font-size:11px}.technician-pm-state{justify-self:start;white-space:normal}.pm-execution-time{padding:14px 12px}.pm-execution-footer{gap:8px}.pm-execution-footer .button.primary{width:100%;justify-content:center}.pm-execution-footer .button{font-size:12px;flex-grow:1}
+/* Technician workspace. Use the same light tokens as the management shell. */
+body.pak-enterprise .registration-content { max-width: 1010px; padding-block: 18px 30px; }
+body.pak-enterprise .registration-header { padding-block: 10px; }
+body.pak-enterprise .registration-shell .registration-card { border-radius: 14px; box-shadow: var(--pak-shadow); margin-bottom: 12px; }
+body.pak-enterprise .registration-shell .registration-connection,
+body.pak-enterprise .registration-shell .pm-execution-header {
+ background: var(--pak-blueprint); color: white; border: 0;
+}
+body.pak-enterprise .registration-shell .registration-connection {
+ padding: 14px 21px; gap: 12px; margin-bottom: 0; border-radius: 14px 14px 0 0;
+}
+body.pak-enterprise .registration-shell .registration-connection > div {
+ display: flex; align-items: center; gap: 12px; font-size: 14px; color: #d7ecff;
+}
+body.pak-enterprise .registration-shell .registration-connection h1 {
+ font-size: 19px; margin: 0; font-weight: 600; color: white;
+}
+body.pak-enterprise .registration-connection h1 + span { padding-inline-start: 13px; border-inline-start: 1px solid #ffffff50; }
+body.pak-enterprise .registration-shell .registration-connection > div > .pm-header-icon,
+body.pak-enterprise .registration-shell .pm-header-icon {
+ display: grid; place-items: center; background: #ffffff19; border: 1px solid #ffffff45;
+ color: white; margin: 0; border-radius: 12px; width: 41px; height: 41px; flex: none;
+}
+body.pak-enterprise .registration-shell .registration-connection .button.secondary,
+body.pak-enterprise .registration-shell .pm-back {
+ display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 7px 13px;
+ min-height: 38px; border: 1px solid #ffffff68; border-radius: 8px; background: #113d641f;
+ color: #fff; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+}
+body.pak-enterprise .registration-shell .registration-connection .button.secondary:hover,
+body.pak-enterprise .registration-shell .pm-back:hover { background: #ffffff20; }
+body.pak-enterprise .registration-shell .own-performance {
+ background: white; border: 1px solid var(--pak-line); border-top: 0;
+ padding: 12px 21px; border-radius: 0 0 14px 14px; margin-bottom: 16px;
+}
+body.pak-enterprise .registration-shell .own-performance:not(.is-open) {
+ display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 2px 18px;
+}
+body.pak-enterprise .registration-shell .own-performance:not(.is-open) .performance-toggle { grid-column: 1/-1; padding: 0; margin: 0; }
+body.pak-enterprise .registration-shell .performance-toggle h2 { font-size: 15px; color: var(--pak-ink); font-weight: 600; margin: 0; }
+body.pak-enterprise .registration-shell .performance-toggle > span { color: #145995; font-size: 13px; }
+body.pak-enterprise .registration-shell .performance-quick-period { margin: 0; color: var(--pak-muted); font-size: 13px; }
+body.pak-enterprise .registration-shell .own-performance:not(.is-open) .performance-summary {
+ display: flex; gap: 0; margin: 0; padding: 0; background: none;
+}
+body.pak-enterprise .registration-shell .own-performance:not(.is-open) .performance-summary > div {
+ flex-flow: row wrap; justify-content: center; align-items: baseline; padding: 2px 6px;
+ min-width: 0; gap: 2px 10px; border-radius: 0; border-inline-start: 1px solid var(--pak-line);
+}
+body.pak-enterprise .registration-shell .performance-summary b { color: #124e81; font-size: 21px; font-weight: 600; }
+body.pak-enterprise .registration-shell .performance-summary span { color: #36536b; font-size: 13px; }
+.technician-tabs, .technician-pm-filters {
+ display: flex; align-items: stretch; gap: 5px; background: #e3ebf5; border-radius: 12px;
+ padding: 5px; margin: 0 0 14px; border: 1px solid #d5e0ed;
+}
+.technician-tabs > button, .technician-pm-filters > button {
+ display: flex; flex: 1; align-items: center; justify-content: center; gap: 9px;
+ min-width: 0; border: 0; border-radius: 8px; font-size: 15px; font-weight: 500;
+ min-height: 44px; padding: 6px 12px; cursor: pointer; color: #334e69; background: none;
+}
+.technician-tabs > button:hover, .technician-pm-filters > button:hover { background: #ffffff80; }
+.technician-tabs > button.active { background: white; box-shadow: 0 2px 6px #143e681c; color: #114f91; font-weight: 600; }
+.technician-tab-count, .technician-pm-filters > button > span {
+ display: grid; place-items: center; min-width: 25px; padding-inline: 5px; height: 24px;
+ font-size: 13px; font-weight: 600; background: #d7e4f4; color: #174e81; border-radius: 7px;
+}
+.technician-tabs > .active .technician-tab-count { background: var(--pak-accent); color: white; }
+.technician-tabs > .has-overdue .technician-tab-count { color: #88420b; background: #ffe3b5; }
+.technician-tab-panel[hidden],.technician-pm-inbox[hidden] { display: none !important; }
+.technician-tab-panel { min-width: 0; }
+.technician-pm-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+body.pak-enterprise .registration-shell .technician-pm-heading h2 { margin: 0; color: var(--pak-ink); font-size: 18px; font-weight: 600; }
+.technician-pm-refresh { display: inline-flex; align-items: center; gap: 6px; color: var(--pak-muted); font-size: 12px; }
+.technician-pm-filters { border: 0; border-bottom: 1px solid var(--pak-line); border-radius: 0; padding: 0; margin-bottom: 12px; background: transparent; gap: 10px; }
+.technician-pm-filters > button { flex: 0 1 auto; font-size: 14px; margin-bottom: -1px; min-height: 46px; border-radius: 7px 7px 0 0; border-bottom: 3px solid transparent; }
+.technician-pm-filters > button.active { color: #0c559b; border-color: #166ccd; font-weight: 600; }
+.technician-pm-filters > button:hover { background: #f0f5fb; }
+.technician-pm-filters > button > span { font-size: 12px; color: #40556c; background: #edf1f6; }
+.technician-pm-filters > button.active > span { color: #0b5294; background: #e0efff; }
+body.pak-enterprise .technician-pm-overdue-filter { color: #91440a; font-weight: 500; font-size: 14px; }
+.technician-pm-card {
+ --task-tint: #e8f1ff; --task-ink: #12569d;
+ display: grid; grid-template-columns: minmax(0,1fr) minmax(134px,auto) 135px; align-items: center;
+ gap: 6px 24px; padding: 15px 16px; margin-top: 9px; background: white;
+ border: 1px solid #d4dfeb; border-radius: 11px; min-width: 0;
+}
+.technician-pm-card:hover { border-color: #9fbad6; box-shadow: 0 3px 12px #203c6010; }
+.technician-pm-card:is(.overdue,.returned) { --task-tint: #fff0dd; --task-ink: #874100; border-color: #ebcd9d; background: #fffcf6; }
+.technician-pm-card-title { display: flex; gap: 13px; align-items: center; min-width: 0; }
+.technician-pm-icon { flex: none; display: grid; place-items: center; width: 44px; height: 46px; background: var(--task-tint); color: var(--task-ink); border-radius: 11px; }
+body.pak-enterprise .registration-shell .technician-pm-card h3 { font-weight: 600; color: #112e4c; font-size: 16px; margin: 0 0 4px; overflow-wrap: anywhere; line-height: 1.65; }
+.technician-pm-card p, .technician-deadline, .technician-pm-state {
+ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+ color: #405873; font-size: 13px; margin: 0; overflow-wrap: anywhere;
+}
+.technician-pm-card p bdi, .pm-task-site bdi {
+ border-radius: 5px; background: #edf2f7; color: #314b66; padding-inline: 7px; font-weight: 500; overflow-wrap: anywhere;
+}
+.technician-pm-card-meta { display: grid; gap: 5px; justify-items: start; }
+.technician-pm-state { background: var(--task-tint); color: var(--task-ink); font-weight: 500; font-size: 12px; border-radius: 20px; padding: 1px 10px; }
+.technician-pm-state::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.technician-pm-card p.technician-pm-card-hint { grid-column: 1/-1; color: var(--task-ink); font-size: 13px; padding-inline-start: 56px; }
+.technician-pm-card > .button { min-height: 42px; font-size: 14px; }
+.technician-pm-card > .button svg, .pm-next svg { transform: rotate(180deg); }
+/* Execution. The source table remains intact in print and in the archive. */
+body.pak-enterprise .registration-shell .pm-execution { padding: 0; border: 0; }
+.pm-execution-header { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 14px; align-items: center; padding: 20px 24px 14px; border-radius: 14px 14px 0 0; }
+.pm-identity { display: flex; align-items: center; gap: 14px; min-width: 0; overflow-wrap: anywhere; }
+body.pak-enterprise .registration-shell .pm-identity h2 { color: #fff; font-size: 21px; line-height: 1.65; font-weight: 600; margin: 0; }
+body.pak-enterprise .registration-shell .pm-identity .pm-header-icon { width: 49px; height: 51px; }
+.pm-identity p { margin: 3px 0 0; font-size: 14px; color: #deedff; }
+.pm-identity bdi { color: #fff; font-weight: 500; }
+.pm-period { grid-column: 1/-1; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; border-top: 1px solid #ffffff3d; padding-top: 12px; font-size: 14px; }
+.pm-window { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; }
+.pm-period > span,.pm-window > span { display: inline-flex; gap: 7px; align-items: center; color: #ddecff; }
+.pm-period b { font-weight: 500; }
+.pm-execution-status { margin-inline-start: auto; font-size: 13px; }
+body.pak-enterprise .registration-shell .pm-execution-status .badge { background: #e4f2ff; color: #11446a; font-size: 12px; padding: 3px 10px; border-radius: 7px; font-weight: 500; }
+.pm-progress,.pm-progress-summary,.pm-next,.pm-check-done { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.pm-progress { padding: 14px 24px; background: #f5f9fe; border-bottom: 1px solid var(--pak-line); justify-content: space-between; }
+.pm-progress-summary { flex: 1; }
+.pm-progress-summary strong { color: var(--pak-ink); font-size: 15px; font-weight: 600; }
+.pm-progress-summary span { color: #096552; font-weight: 600; font-size: 14px; }
+.pm-progress progress { appearance: none; flex: 1; max-width: 310px; min-width: 64px; height: 8px; border: 0; background: #d9e4f0; border-radius: 8px; color: #07866d; }
+.pm-progress progress::-webkit-progress-bar { background: #d9e4f0; border-radius: 8px; }
+.pm-progress progress::-webkit-progress-value { background: #07866d; border-radius: 8px; }
+.pm-progress progress::-moz-progress-bar { background: #07866d; border-radius: 8px; }
+.pm-next,.pm-check-done { cursor: pointer; color: #104f90; gap: 6px; background: transparent; padding: 6px; border: 0; font-size: 13px; font-weight: 500; }
+.pm-check-done { cursor: default; color: #096552; }
+.pm-next:hover { text-decoration: underline; }
+.pm-execution > fieldset { padding: 0 24px; }
+.pm-execution > :is(.alert,.pm-message) { margin: 15px 24px; }
+.pm-execution .pm-execution-time { margin: 20px 0; padding-top: 16px; border-top: 1px solid var(--pak-line); }
+body.pak-enterprise .registration-shell .pm-execution-time h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; color: var(--pak-ink); font-weight: 600; font-size: 17px; }
+.pm-execution .pm-execution-row { grid-template-columns: repeat(6,minmax(0,1fr)); margin-bottom: 10px; gap: 8px 14px; }
+.pm-execution .pm-execution-row > .field { grid-column: span 2; }
+.pm-execution .pm-execution-row > .field:nth-child(-n+2) { grid-column: span 3; }
+.pm-execution-time .field textarea { line-height: 1.9; }
+.pm-execution-time .field:last-child { margin-bottom: 0; }
+.pm-execution-footer { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 16px 24px; border-top: 1px solid var(--pak-line); }
+.pm-execution-footer .button { min-height: 44px; font-size: 14px; }
+.pm-execution-footer .ghost { margin-inline-start: auto; }
+@media (max-width:760px) {
+ .technician-pm-card { grid-template-columns: minmax(0,1fr) auto; gap: 12px 6px; padding: 13px; }
+ .technician-pm-card-title,.technician-pm-card p.technician-pm-card-hint { grid-column: 1/-1; padding-inline-start: 0; }
+ .technician-pm-card-title { gap: 10px; }
+ .technician-pm-icon { width: 36px; height: 40px; }
+ .technician-pm-card > .button { padding: 9px 13px; }
+ body.pak-enterprise .registration-shell .own-performance:not(.is-open) { display: block; padding: 11px 14px; }
+ body.pak-enterprise .registration-shell .own-performance:not(.is-open) .performance-summary { padding-top: 5px; }
+ body.pak-enterprise .registration-shell .own-performance:not(.is-open) .performance-summary > div { flex-direction: column; align-items: center; text-align: center; padding: 0 4px; }
+ body.pak-enterprise .registration-shell .own-performance:not(.is-open) .performance-summary > div:first-child { border-inline-start: 0; }
+ body.pak-enterprise .registration-shell .performance-summary span { font-size: 12px; }
+ body.pak-enterprise .registration-shell .pm-identity h2 { font-size: 18px; }
+ .pm-execution-header { gap: 10px; padding: 15px 16px; }
+ .pm-identity { gap: 8px; }
+ .pm-execution > fieldset { padding-inline: 14px; }
+ .pm-execution .pm-execution-row { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+ .pm-execution .pm-execution-row > .field:nth-child(n) { grid-column: 1/-1; }
+ .pm-execution .pm-execution-row > .field:nth-child(3),.pm-execution .pm-execution-row > .field:nth-child(4) { grid-column: span 1; }
+ .pm-execution-footer { padding: 12px; gap: 8px; }
+ .pm-execution-footer .button { flex: 1; padding-inline: 10px; }
+ .pm-execution-footer .button.primary { flex-basis: 100%; }
+ .pm-progress { padding: 12px 14px; gap: 5px; }
+ .pm-progress-summary { gap: 4px 10px; }
+ .pm-progress progress { flex-basis: 100%; max-width: none; }
+}
+@media (max-width:600px) {
+ body.pak-enterprise .registration-header { padding: 9px 13px; gap: 6px; }
+ body.pak-enterprise .registration-shell .registration-connection { padding: 11px 13px; gap: 6px; }
+ body.pak-enterprise .registration-shell .registration-connection > div { gap: 8px; }
+ body.pak-enterprise .registration-shell .registration-connection h1 { font-size: 17px; }
+ .registration-connection h1+span { display: none; }
+ .technician-tabs > button { padding: 5px; gap: 6px; font-size: 14px; }
+ .technician-pm-inbox { padding: 14px 12px; }
+ .technician-pm-filters { gap: 0; }
+ .technician-pm-filters > button { flex: 1; font-size: 13px; padding: 6px 0; flex-wrap: wrap; gap: 4px; }
+ .technician-pm-filters > button > span { min-width: 20px; padding-inline: 3px; height: 21px; }
+ .pm-identity { grid-row: 2; grid-column: 1/-1; }
+ .pm-period { display: contents; font-size: 13px; }
+ .pm-window { grid-row: 3; grid-column: 1/-1; border-top: 1px solid #ffffff3d; padding-top: 12px; }
+ .pm-period .pm-execution-status { grid-area: 1 / 1; margin: 0; flex-wrap: wrap; font-size: 12px; gap: 3px 6px; }
+ .pm-execution-header .pm-back { grid-area: 1 / 2; }
+ body.pak-enterprise .registration-shell .pm-back { justify-self: end; padding: 5px 7px; min-height: 34px; font-size: 12px; }
+ body.pak-enterprise .registration-shell .pm-identity .pm-header-icon { width: 38px; height: 42px; }
+ .pm-progress-summary strong, .pm-progress-summary span { font-size: 13px; }
+ .pm-check-done,.pm-next { font-size: 12px; padding: 5px 0; min-height: 40px; }
+}
+@media (max-width:380px) {
+ body.pak-enterprise .registration-shell .pm-identity .pm-header-icon { display: none; }
 }

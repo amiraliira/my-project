@@ -1,12 +1,12 @@
 @font-face{font-family:PakUI;src:url('./fonts/Vazirmatn-Regular.woff2') format('woff2');font-style:normal;font-weight:400;font-display:swap}
 @font-face{font-family:PakUI;src:url('./fonts/Vazirmatn-Medium.woff2') format('woff2');font-style:normal;font-weight:500;font-display:swap}
 @font-face{font-family:PakUI;src:url('./fonts/Vazirmatn-SemiBold.woff2') format('woff2');font-style:normal;font-weight:600 900;font-display:swap}
-:root{--green:#285f86;--green-light:#edf3f8;--gold:#6d91ad;--muted:#6b7c8d;--border:#dfe6ed;--red:#b35b4e;--radius:7px;--pak-background:#eef1f5;--pak-paper:#fff;--pak-ink:#263b50;--pak-muted:#6b7c8d;--pak-line:#dfe6ed;--pak-accent:#285f86;color-scheme:light;font-family:PakUI,Tahoma,sans-serif;font-synthesis:none;color:var(--pak-ink);background:var(--pak-background)}
+:root{--green:#285f86;--green-light:#edf3f8;--gold:#6d91ad;--muted:#6b7c8d;--border:#dfe6ed;--red:#b35b4e;--radius:7px;--pak-background:#eff3f8;--pak-paper:#fff;--pak-ink:#132e4a;--pak-muted:#6b7c8d;--pak-line:#d7e1ed;--pak-accent:#1059a7;color-scheme:light;font-family:PakUI,Tahoma,sans-serif;font-synthesis:none;color:var(--pak-ink);background:var(--pak-background)}
 html{scrollbar-gutter:stable}
 body.pak-enterprise{font-family:PakUI,Tahoma,sans-serif;font-size:14px;line-height:1.8;background:var(--pak-background);color:var(--pak-ink);-webkit-font-smoothing:antialiased}
 body.pak-enterprise :is(button,input,select,textarea){font-family:inherit}
 body.pak-enterprise :is(button,a,input,select,textarea,summary):focus-visible{outline:3px solid #91b2cb;outline-offset:3px}
-body.pak-enterprise .button{font-weight:500;border-radius:5px;transition:background .12s;box-shadow:none}
+body.pak-enterprise .button{font-weight:500;font-size:14px;border-radius:8px;transition:background .12s;box-shadow:none}
 body.pak-enterprise .button:hover{transform:none}
 body.pak-enterprise :is(.management-shell,.registration-shell){color-scheme:light;color:var(--pak-ink);font-family:PakUI,Tahoma,sans-serif;--muted:var(--pak-muted);--border:var(--pak-line)}
 body.pak-enterprise .management-shell:not(.modal-backdrop){background:var(--pak-background);min-height:100dvh;display:flex;flex-direction:column}
@@ -25,7 +25,7 @@ body.pak-enterprise .account-menu :is(b,button){color:#526b80}
 body.pak-enterprise .account-menu button:hover{background:#f0f5f9}
 body.pak-enterprise .management-layout{display:grid;grid-template-columns:202px minmax(0,1fr);align-items:start;flex:1;min-width:0}
 body.pak-enterprise .management-navigation{display:flex;flex-direction:column;gap:4px;padding:14px 12px;background:#192f45;border:0;min-width:0;min-height:calc(100dvh - 58px);position:sticky;top:0;align-self:stretch;overflow:visible}
-body.pak-enterprise .management-navigation>button{display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;border:0;background:transparent;color:#c6d5e2;font-size:12px;font-weight:400;text-align:right;border-radius:5px;white-space:nowrap;min-height:42px}
+body.pak-enterprise .management-navigation>button{display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;border:0;background:transparent;color:#def0ff;font-size:13px;font-weight:500;text-align:right;border-radius:5px;white-space:nowrap;min-height:42px}
 body.pak-enterprise .management-navigation>button:hover{background:#263f56;color:#fff}
 body.pak-enterprise .management-navigation>button.active{background:#30536f;color:#fff;box-shadow:inset -2px 0 #8db1cb}
 body.pak-enterprise .management-navigation svg{opacity:.8}
@@ -255,15 +255,15 @@ body.pak-enterprise .compatibility-versions :is(dt,dd){color:#567b97}
 @media(max-width:760px){body.pak-enterprise .management-layout{display:block}body.pak-enterprise .management-navigation{position:static;min-height:0;display:flex;flex-direction:row;overflow-x:auto;overscroll-behavior-inline:contain;align-self:auto;padding:7px 10px;gap:5px;max-width:100%}body.pak-enterprise .management-navigation>button{width:auto;flex:none;padding:9px 11px;font-size:11px}body.pak-enterprise .management-content{padding:12px 12px 23px}body.pak-enterprise .management-header{padding:11px 14px;min-height:65px}body.pak-enterprise .pak-brand.compact strong{font-size:14px}body.pak-enterprise .pak-brand.compact .pak-logo{width:35px;height:35px}body.pak-enterprise .pak-brand small{font-size:10px}body.pak-enterprise .management-header-date{display:none}body.pak-enterprise .workspace-heading{flex-wrap:wrap;gap:8px}body.pak-enterprise .workspace-heading-actions{justify-content:flex-start}body.pak-enterprise .workspace-heading h1{font-size:22px}body.pak-enterprise .workspace-status{font-size:10px;gap:6px}body.pak-enterprise .overview-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}body.pak-enterprise .overview-metric{padding:8px 10px;min-height:83px}body.pak-enterprise .overview-metric>span{font-size:11px}body.pak-enterprise .overview-metric>strong{font-size:24px}body.pak-enterprise .overview-modules>div>button{padding:13px 11px;gap:8px}body.pak-enterprise .overview-modules b{font-size:12px}body.pak-enterprise .management-card{padding:16px}body.pak-enterprise .registration-brand .pak-brand.compact strong{font-size:13px}body.pak-enterprise .registration-brand .pak-brand.compact .pak-logo{width:32px;height:32px}body.pak-enterprise .pak-login .login-form{background:#fff;border-color:#dce5ed;box-shadow:none;border-radius:8px}}
 @media(prefers-reduced-motion:reduce){body.pak-enterprise *{scroll-behavior:auto;transition:none}}
 /* Secondary operational text remains readable at the technician's existing sizes. */
-body.pak-enterprise{--pak-muted:#627588;--muted:#627588}
-body.pak-enterprise :is(.management-shell,.registration-shell) small{color:#61778a}
-body.pak-enterprise :is(.workspace-role,.workspace-status,.performance-quick-period,.performance-toggle>span,.overview-chart-caption,.overview-metric>small){color:#61778a}
-body.pak-enterprise .registration-shell :is(.registration-hint,.registration-connection,.registration-subtitle,.muted,.field>small,.empty h3,.empty p){color:#61778a}
-body.pak-enterprise .management-shell :is(.empty h3,.empty p){color:#61778a}
-body.pak-enterprise .performance-help{margin:8px 0 14px;font-size:11px;color:#61778a}
+body.pak-enterprise{--pak-muted:#455e77;--muted:#455e77}
+body.pak-enterprise :is(.management-shell,.registration-shell) small{color:#455f77}
+body.pak-enterprise :is(.workspace-role,.workspace-status,.performance-quick-period,.performance-toggle>span,.overview-chart-caption,.overview-metric>small){color:#455f77}
+body.pak-enterprise .registration-shell :is(.registration-hint,.registration-connection,.registration-subtitle,.muted,.field>small,.empty h3,.empty p){color:#455f77}
+body.pak-enterprise .management-shell :is(.empty h3,.empty p){color:#455f77}
+body.pak-enterprise .performance-help{margin:8px 0 14px;font-size:11px;color:#455f77}
 body.pak-enterprise .performance-help summary{cursor:pointer;width:fit-content}
 body.pak-enterprise .performance-help .performance-formula{margin-top:10px}
-body.pak-enterprise .management-shell :is(.form-hint,.performance-quick-period,.registration-hint,.pm-execution-help){color:#61778a}
+body.pak-enterprise .management-shell :is(.form-hint,.performance-quick-period,.registration-hint,.pm-execution-help){color:#455f77}
 body.pak-enterprise .own-performance:not(.is-open) .performance-summary{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:0}
 body.pak-enterprise .own-performance:not(.is-open) .performance-summary>div{display:flex;align-items:center;gap:10px;flex:1;padding:8px 0;background:transparent;border:0;min-width:130px}
 body.pak-enterprise .own-performance:not(.is-open) .performance-summary b{font-size:23px}
@@ -275,20 +275,20 @@ body.pak-enterprise .order-history-events>li>p{flex-basis:100%;margin:0}
 body.pak-enterprise .management-shell :is(.action-panel,.history){background:#f5f8fb;border-color:#dce5ed;color:#527087}
 body.pak-enterprise :is(.management-shell,.registration-shell) .selected-line{color:#506e85;border-color:#dfe7ee}
 body.pak-enterprise :is(.management-shell,.registration-shell) .selected-line b{color:#4b7896;font-weight:500}
-body.pak-enterprise .registration-shell .technician-tabs{background:#f7f9fb;border-color:#dce5ed;border-radius:7px}
-body.pak-enterprise .registration-shell .technician-tabs>button{color:#678299;background:transparent;border-color:transparent;border-radius:5px;font-weight:500}
-body.pak-enterprise .registration-shell .technician-tabs>button.active{background:#e5eff7;border-color:#91b0c7;color:#315e7f;box-shadow:none}
-body.pak-enterprise .registration-shell .technician-tab-count{background:#dbe9f3;color:#4f7796}
-body.pak-enterprise :is(.management-shell,.registration-shell) :is(.technician-pm-filters>button,.pm-family-shortcuts button,.pm-editor-tabs button,.pm-designer-tabs button){background:#f5f8fb;color:#597a92;border-color:#d7e2eb;box-shadow:none}
-body.pak-enterprise :is(.management-shell,.registration-shell) :is(.technician-pm-filters>button.active,.pm-family-shortcuts button[aria-pressed=true],.pm-editor-tabs button[aria-selected=true],.pm-designer-tabs button[aria-selected=true]){background:#e4eef7;color:#315f80;border-color:#91afc6}
-body.pak-enterprise :is(.management-shell,.registration-shell) :is(.technician-pm-card,.pm-execution-time,.pm-hall-group,.pm-form-card,.pm-group-roster,.pm-first-visit,.pm-registry-stats>div,.pm-activity-list>article,.pm-revisions article,.pm-archive-record,.pm-change-diff>div){background:#fff;border-color:#d9e4ec;color:#496a82;border-radius:6px}
-body.pak-enterprise :is(.management-shell,.registration-shell) :is(.technician-pm-card.overdue,.pm-management-task.overdue){background:#fcf7ed;border-color:#e5d6b7;color:#80653c}
-body.pak-enterprise :is(.management-shell,.registration-shell) :is(.technician-pm-icon,.pm-archive-record-icon,.pm-activity-number b){background:#edf4f9;color:#7d9cb4}
-body.pak-enterprise :is(.management-shell,.registration-shell) :is(.pm-execution-help,.pm-forms-count,.pm-hall-group>header,.pm-period-group>h4,.pm-form-column-head,.pm-form-card:nth-of-type(even),.pm-registry-legend,.pm-plan-approval,.pm-review,.pm-source-details,.pm-proposal-note,.pm-setup-banner,.pm-archive-notice,.pm-archive-meta){background:#f5f8fb;color:#58768d;border-color:#d9e4ec}
+
+
+
+
+body.pak-enterprise :is(.management-shell,.registration-shell) :is(.pm-family-shortcuts button,.pm-editor-tabs button,.pm-designer-tabs button){background:#f5f8fb;color:#597a92;border-color:#d7e2eb;box-shadow:none}
+body.pak-enterprise :is(.management-shell,.registration-shell) :is(.pm-family-shortcuts button[aria-pressed=true],.pm-editor-tabs button[aria-selected=true],.pm-designer-tabs button[aria-selected=true]){background:#e4eef7;color:#315f80;border-color:#91afc6}
+body.pak-enterprise :is(.management-shell,.registration-shell) :is(.pm-hall-group,.pm-form-card,.pm-group-roster,.pm-first-visit,.pm-registry-stats>div,.pm-activity-list>article,.pm-revisions article,.pm-archive-record,.pm-change-diff>div){background:#fff;border-color:#d9e4ec;color:#496a82;border-radius:6px}
+body.pak-enterprise :is(.management-shell,.registration-shell) :is(.pm-management-task.overdue){background:#fcf7ed;border-color:#e5d6b7;color:#80653c}
+body.pak-enterprise :is(.management-shell,.registration-shell) :is(.pm-archive-record-icon,.pm-activity-number b){background:#edf4f9;color:#7d9cb4}
+body.pak-enterprise :is(.management-shell,.registration-shell) :is(.pm-forms-count,.pm-hall-group>header,.pm-period-group>h4,.pm-form-column-head,.pm-form-card:nth-of-type(even),.pm-registry-legend,.pm-plan-approval,.pm-review,.pm-source-details,.pm-proposal-note,.pm-setup-banner,.pm-archive-notice,.pm-archive-meta){background:#f5f8fb;color:#58768d;border-color:#d9e4ec}
 body.pak-enterprise :is(.management-shell,.registration-shell) :is(.pm-form-card:hover,.pm-activity-list>article.changed,.pm-change-diff>div:last-child){background:#edf4f9;color:#476c87;border-color:#cadce9}
-body.pak-enterprise :is(.management-shell,.registration-shell) :is(.technician-pm-card,.pm-execution-time,.pm-hall-group,.pm-form-card,.pm-group-roster,.pm-first-visit,.pm-registry-stats,.pm-revisions,.pm-archive-record,.pm-archive-meta,.pm-forms-count,.pm-plan-approval,.pm-review,.pm-change-diff) :is(h4,b,strong){color:#365a75;font-weight:500}
-body.pak-enterprise :is(.management-shell,.registration-shell) :is(.technician-pm-card,.pm-execution-time,.pm-hall-group,.pm-form-card,.pm-group-roster,.pm-first-visit,.pm-registry-stats,.pm-revisions,.pm-archive-record,.pm-archive-meta,.pm-forms-count,.pm-plan-approval,.pm-review,.pm-change-diff) :is(p,small,span,summary,dt,dd){color:#61798e}
-body.pak-enterprise :is(.management-shell,.registration-shell) :is(.pm-specialty,.technician-pm-state,.pm-change-status,.pm-archive-status,.pm-detail .pm-period-source,.pm-member-chips>span,.technician-pm-filters>button>span){background:#edf3f8;border-color:#cedfea;color:#557990}
+body.pak-enterprise :is(.management-shell,.registration-shell) :is(.pm-hall-group,.pm-form-card,.pm-group-roster,.pm-first-visit,.pm-registry-stats,.pm-revisions,.pm-archive-record,.pm-archive-meta,.pm-forms-count,.pm-plan-approval,.pm-review,.pm-change-diff) :is(h4,b,strong){color:#365a75;font-weight:500}
+body.pak-enterprise :is(.management-shell,.registration-shell) :is(.pm-hall-group,.pm-form-card,.pm-group-roster,.pm-first-visit,.pm-registry-stats,.pm-revisions,.pm-archive-record,.pm-archive-meta,.pm-forms-count,.pm-plan-approval,.pm-review,.pm-change-diff) :is(p,small,span,summary,dt,dd){color:#3f5b73}
+body.pak-enterprise :is(.management-shell,.registration-shell) :is(.pm-specialty,.pm-change-status,.pm-archive-status,.pm-detail .pm-period-source,.pm-member-chips>span){background:#edf3f8;border-color:#cedfea;color:#557990}
 body.pak-enterprise :is(.management-shell,.registration-shell) :is(.pm-change-status.pending,.pm-coverage.missing,.pm-coverage.ambiguous){background:#fcf3e3;border-color:#e7d6b5;color:#997440}
 body.pak-enterprise :is(.management-shell,.registration-shell) :is(.pm-archive-status.completed,.pm-coverage.present,.pm-registry-table .pm-week-cell.approved){background:#ecf5ef;border-color:#c9ddcf;color:#5c7e63}
 body.pak-enterprise :is(.management-shell,.registration-shell) :is(.pm-archive-status.superseded,.pm-coverage){background:#f2f5f8;color:#71899a;border-color:#d7e2eb}
@@ -297,3 +297,175 @@ body.pak-enterprise .management-shell .pm-registry-table thead :is(th,.pm-sticky
 body.pak-enterprise .management-shell .pm-registry-table .pm-week-cell.proposed{background:#fbf4e5;color:#987340}
 body.pak-enterprise .management-shell .pm-calendar-edit :is(th,td,button){background:#f6f9fb;border-color:#d7e3ec;color:#567a94}
 body.pak-enterprise .management-shell .pm-calendar-edit button.selected{background:#e1edf7;color:#315f82;border-color:#94b6ce}
+@media screen {
+
+/* Enterprise light surface. Feature modules can load after the shell. */
+:root {
+ --pak-blueprint: url('./bearing.svg') center 44% / 520px 180px no-repeat, linear-gradient(112deg,#123b70,#144f86 55%,#0e3055);
+ --pak-shadow: 0 3px 12px #15375708, 0 1px 3px #15375708;
+}
+body.pak-enterprise :is(.registration-shell,.management-shell) {
+ --green: var(--pak-accent); --text: var(--pak-ink); --panel: #fff;
+}
+body.pak-enterprise :is(.registration-shell,.management-shell) :is(input,textarea)::placeholder { color: #536981; opacity: 1; }
+body.pak-enterprise :is(.registration-shell,.management-shell) :is(input,select,textarea):not([type=checkbox],[type=radio],[type=range]) {
+ color: #172f49; border-color: #b6c8db; border-radius: 8px; font-size: 14px;
+}
+body.pak-enterprise :is(.registration-shell,.management-shell) :is(input,select,textarea):is(:disabled,[readonly]) { color: #344f68; background-color: #eef3f8; opacity: 1; -webkit-text-fill-color: currentColor; }
+body.pak-enterprise :is(.registration-shell,.management-shell) :is(.field > span,.checkbox,.registration-hint,.registration-subtitle,.form-hint) { color: #334e6b; font-size: 13px; font-weight: 500; }
+body.pak-enterprise :is(.registration-shell,.management-shell) :is(.picker-selected.muted,.picker-clear,.picker-count,.picker-list small,.field small,td small) { color: #475f78; font-size: 12px; }
+body.pak-enterprise :is(.registration-shell,.management-shell) :is(.alert.warning,.badge.returned,.badge.cancelled,.badge.EM) { background: #fff1dc; color: #87430b; border-color: #edcc9d; }
+body.pak-enterprise :is(.registration-shell,.management-shell) :is(.badge.completed,.badge.approve) { color: #0c604a; background: #e2f5ee; }
+body.pak-enterprise :is(.management-shell,.registration-shell) .button.primary { background: #115cac; border-color: #115cac; color: #fff; box-shadow: 0 2px 3px #133e7614; font-weight: 500; }
+body.pak-enterprise :is(.management-shell,.registration-shell) .button.primary:hover { background: #0e4b90; }
+body.pak-enterprise :is(.management-shell,.registration-shell) .button.secondary { color: #194f81; border-color: #bfd0e1; background: white; font-weight: 500; }
+body.pak-enterprise :is(.management-shell,.registration-shell) .button.secondary:hover { background: #eff6fd; border-color: #8faccc; }
+body.pak-enterprise :is(.management-shell,.registration-shell) :is(.button.ghost,.text-button,.icon-button) { color: #235a8b; }
+body.pak-enterprise :is(.management-shell,.registration-shell) .button:disabled { opacity: 1; background: #e6ecf3; color: #50647b; border-color: #d7e1eb; box-shadow: none; }
+body.pak-enterprise :is(.management-shell,.registration-shell) .tabs {
+ align-items: stretch; gap: 5px; background: #fff; border-color: var(--pak-line); padding: 7px 14px 0;
+}
+body.pak-enterprise :is(.management-shell,.registration-shell) .tabs button {
+ padding: 10px 14px; color: #3d536c; border-radius: 8px 8px 0 0; font-size: 14px; font-weight: 500; background: none;
+}
+body.pak-enterprise :is(.management-shell,.registration-shell) .tabs button:hover { color: #104c89; background: #f0f5fc; }
+body.pak-enterprise :is(.management-shell,.registration-shell) .tabs button.active {
+ color: #0c5199; border-color: #1264bc; background: #eef5ff; font-weight: 600;
+}
+body.pak-enterprise .management-shell :is(.settings-list dt,.stat-top>span:first-child,.stat-card p,.settings-card p,.report-card p,.performance-note,.performance-summary span,.plain-list li,.settings-card small,.detail-grid small,.performance-detail small,.page-help,.page-header p,.empty p,.loading,.registration-hint,.workflow-stage>b,.individual-grade-row small,.performance-quick-period,.activity-period,.checkbox) { color: #435d76; font-size: 13px; }
+body.pak-enterprise .management-shell :is(.settings-list dd,.stat-card>strong,.bar-row b,.bar-row div:first-child,.detail-grid b,.workflow-stage.current>b) { color: var(--pak-ink); font-weight: 500; }
+body.pak-enterprise .management-shell :is(.stat-card>strong,.report-card h3,.settings-card h3) { font-weight: 600; }
+body.pak-enterprise .management-shell :is(.toolbar,.pagination,.modal-head,.modal-footer) { color: #34516c; }
+body.pak-enterprise .management-shell th { font-size: 13px; font-weight: 500; color: #284766; background: #eff4f9; }
+body.pak-enterprise .management-shell td { color: #243f5b; }
+body.pak-enterprise .management-shell .management-task { color: #203d59; background: #fff; border-color: var(--pak-line); }
+body.pak-enterprise .management-shell :is(.pm-form-open,.pm-forms-intro h2,.pm-detail .pm-detail-head h3,.pm-library .pm-row-title,.pm-archive-document,.pm-archive-description,.pm-archive-timeline strong,.pm-archive-document-head strong) { color: var(--pak-ink); }
+body.pak-enterprise .management-shell .pm-form-open { font-size: 14px; font-weight: 600; color: #124e8d; }
+body.pak-enterprise .management-shell .pm-form-open:hover { color: #10365d; text-decoration: underline; }
+body.pak-enterprise .management-shell :is(.pm-forms-intro p,.pm-forms-filters label>span,.pm-family-shortcuts>span,.pm-form-code,.pm-activity-list p,.pm-activity-label,.pm-archive-timeline li,.pm-archive-timeline p,.pm-archive-advanced>summary,.pm-archive-document-head p,.pm-setup-banner p,.pm-setup-options label,.pm-section-note,.pm-form-device>small,.pm-detail .pm-meta small,.pm-form-column-head,.pm-form-card p,.pm-hall-group summary) { color: #344f6b; font-size: 13px; }
+body.pak-enterprise .management-shell :is(.pm-message,.pm-single-assignee,.pm-detail .pm-meta,.pm-detail .pm-calendar-evidence,.pm-detail .pm-evidence-card,.pm-assignee-time>div,.pm-schedule-preview,.pm-archive-description,.pm-archive-timeline li) { color: #254562; background: #f1f6fc; border-color: #cedded; }
+body.pak-enterprise .management-shell :is(.pm-detail .pm-meta b,.pm-detail .pm-calendar-evidence>summary,.pm-detail .pm-evidence-card h4,.pm-detail .pm-evidence-refs,.pm-assignee-time b,.pm-assignee-time small,.pm-schedule-preview b,.pm-detail .pm-message p) { color: #223f5d; font-size: 13px; }
+body.pak-enterprise :is(.registration-shell,.management-shell) :is(.pm-message.warning,.pm-conflict,.pm-evidence-card.warning) { background: #fff6e8; color: #804110; border: 1px solid #efd0a1; padding: 9px 13px; border-radius: 9px; }
+body.pak-enterprise :is(.registration-shell,.management-shell) .pm-message.warning p { color: #803b0a; }
+body.pak-enterprise .registration-shell .registration-step.pending { opacity: .85; }
+body.pak-enterprise .registration-shell .registration-chips > button { color: #294c69; }
+body.pak-enterprise .registration-shell .registration-chips > button.selected { background: #e9f3ff; border-color: #4586c7; color: #064b89; }
+body.pak-enterprise .registration-shell .registration-chips > button > span { color: #3c5974; }
+@media (max-width:760px) {
+ body.pak-enterprise :is(.management-shell,.registration-shell) :is(input,textarea,select):not([type=checkbox],[type=radio],[type=range]) { font-size: 16px; }
+ body.pak-enterprise :is(.management-shell,.registration-shell) .tabs button { font-size: 13px; padding: 8px 11px; }
+}
+}
+
+/* Overview, report bars and operator navigation */
+body.pak-enterprise .management-navigation {
+ background: linear-gradient(170deg,#142f4d,#10273e 72%); gap: 5px;
+}
+body.pak-enterprise .management-navigation > button { border-radius: 8px; gap: 12px; }
+body.pak-enterprise .management-navigation > button.active { background: #204e7b; box-shadow: inset -3px 0 #72bcff; }
+body.pak-enterprise .management-navigation > button.active svg { opacity: 1; color: #b7dfff; }
+body.pak-enterprise .management-shell .workspace-overview-heading { background: var(--pak-blueprint); padding: 14px 19px; }
+body.pak-enterprise .management-shell .workspace-overview-heading .button.primary { color: #10467e; background: #fff; border-color: #fff; font-weight: 600; }
+body.pak-enterprise .management-shell .workspace-overview-heading .button.primary:hover { background: #eef7ff; }
+body.pak-enterprise .management-shell .workspace-overview-heading .button.secondary { color: white; background: #133b6c66; border-color: #caddf799; }
+body.pak-enterprise .management-shell .workspace-overview-heading .icon-button { color: white; }
+body.pak-enterprise .management-shell .workspace-overview-heading :is(.button.secondary,.icon-button):hover { background: #ffffff22; }
+body.pak-enterprise .management-shell .workspace-heading h1 { font-weight: 600; }
+body.pak-enterprise .management-shell .workspace-heading .workspace-role { font-size: 13px; font-weight: 500; }
+body.pak-enterprise .management-shell .overview-metric {
+ position: relative; overflow: hidden; min-height: 100px; padding: 14px; gap: 13px; border-radius: 13px;
+ background: linear-gradient(110deg,var(--metric-tint),#fff 56%); box-shadow: var(--pak-shadow);
+}
+body.pak-enterprise .overview-metric .overview-metric-icon { background: var(--metric-color); color: #fff; width: 43px; height: 43px; border-radius: 12px; }
+body.pak-enterprise .overview-metric .overview-metric-icon svg { width: 23px; height: 23px; }
+body.pak-enterprise .overview-metric .overview-metric-copy { color: #304867; font-size: 14px; font-weight: 500; gap: 5px; }
+body.pak-enterprise .overview-metric .overview-metric-copy strong { font-size: 27px; color: #122e4c; }
+body.pak-enterprise .overview-metric .overview-metric-arrow { color: var(--metric-color); }
+body.pak-enterprise .management-shell .overview-metric:hover { border-color: var(--metric-color); }
+body.pak-enterprise .management-shell .overview-panels :is(.overview-actions,.own-performance,.activity-report) { border-radius: 13px; box-shadow: var(--pak-shadow); }
+body.pak-enterprise .management-shell .overview-panels .panel-head { background: #f9fbfe; padding: 14px 17px; }
+body.pak-enterprise .management-shell .overview-panels :is(.panel-head h2,.activity-report-heading h2,.performance-toggle h2) { font-size: 16px; font-weight: 600; }
+body.pak-enterprise .overview-panels .panel-head .text-button { font-size: 13px; }
+body.pak-enterprise .overview-task { gap: 12px; padding: 12px 16px; color: #153350; }
+body.pak-enterprise .overview-task b { font-size: 14px; font-weight: 500; }
+body.pak-enterprise .overview-task small { margin-top: 3px; font-size: 12px; }
+body.pak-enterprise .overview-task-icon { color: #21558a; background: #e8f2fe; width: 36px; height: 39px; border-radius: 9px; }
+body.pak-enterprise .overview-side .own-performance:not(.is-open) { padding: 15px 16px; }
+body.pak-enterprise .overview-side .own-performance:not(.is-open) .performance-summary { gap: 0; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin-top: 12px; }
+body.pak-enterprise .overview-side .own-performance:not(.is-open) .performance-summary > div {
+ display: flex; flex-direction: column; min-width: 0; gap: 5px; padding: 3px 6px; border-radius: 0; text-align: center;
+}
+body.pak-enterprise .overview-side .performance-summary > div + div { border-inline-start: 1px solid var(--pak-line); }
+body.pak-enterprise .overview-side .performance-summary b { color: #124e88; font-weight: 600; }
+body.pak-enterprise .overview-side .performance-summary span { font-size: 12px; }
+body.pak-enterprise .overview-side .performance-toggle > span { color: #18538c; font-size: 12px; }
+body.pak-enterprise .overview-modules > summary { min-height: 45px; font-weight: 500; color: #1c4871; font-size: 14px; border-radius: 10px; }
+body.pak-enterprise .overview-panels .activity-report { padding: 16px 18px; }
+body.pak-enterprise .activity-report .activity-report-totals { color: #334d6b; background: #eff5fd; border-color: #dde9f6; font-size: 12px; }
+body.pak-enterprise .activity-report .activity-report-totals b { color: #114579; font-size: 16px; }
+body.pak-enterprise .activity-report .activity-bar { color: #18395b; padding-block: 9px; }
+body.pak-enterprise .activity-report .activity-bar b { font-size: 14px; font-weight: 500; }
+body.pak-enterprise .activity-report .activity-bar strong { font-size: 16px; color: #124678; }
+body.pak-enterprise .activity-report .activity-bar small { color: #48607a; font-size: 12px; }
+body.pak-enterprise .activity-report .activity-bar-track { height: 12px; border-radius: 5px; background: #e8eff8; }
+body.pak-enterprise .activity-report .activity-bar-track i { background: linear-gradient(90deg,#287ace,#144c8d); border-radius: 5px; }
+body.pak-enterprise .activity-report .activity-report-basis { color: #425d76; font-size: 12px; }
+@media (min-width:761px) and (max-width:1080px) {
+ body.pak-enterprise .overview-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+ body.pak-enterprise .overview-panels { grid-template-columns: minmax(0,1fr); }
+ body.pak-enterprise .management-shell .workspace-heading { flex-wrap: wrap; }
+}
+@media (max-width:760px) {
+ body.pak-enterprise .management-shell .overview-metric { grid-template-columns: auto minmax(0,1fr); min-height: 86px; gap: 8px; padding: 10px; }
+ body.pak-enterprise .overview-metric .overview-metric-arrow { display: none; }
+ body.pak-enterprise .overview-metric .overview-metric-icon { width: 32px; height: 34px; border-radius: 9px; }
+ body.pak-enterprise .overview-metric .overview-metric-icon svg { width: 19px; height: 19px; }
+ body.pak-enterprise .overview-metric .overview-metric-copy { font-size: 12px; }
+ body.pak-enterprise .overview-metric .overview-metric-copy strong { font-size: 23px; }
+ body.pak-enterprise .management-shell .workspace-overview-heading { padding: 13px; }
+ body.pak-enterprise .management-shell .workspace-heading-actions .button { padding-inline: 10px; font-size: 13px; }
+ body.pak-enterprise .overview-panels .activity-report { padding: 12px; }
+}
+
+body.pak-enterprise :is(.registration-shell,.management-shell) .pagination { font-size: 12px; color: #495e77; }
+body.pak-enterprise .registration-shell .registration-account { color: #304c69; border-color: var(--pak-line); }
+body.pak-enterprise .registration-shell .registration-footer { color: var(--pak-muted); }
+body.pak-enterprise .management-shell .pm-management-state[data-state=returned] { color: #844009; background: #ffefd5; }
+@media (max-width:600px) {
+ body.pak-enterprise { --pak-blueprint: linear-gradient(105deg,#113666b0,#0c3458d9), url('./bearing.svg') 62% 44% / 430px auto no-repeat, #155793; }
+}
+
+/* Secondary actions must remain legible on a light panel. */
+body.pak-enterprise .management-shell .management-footer { color: #465f77; font-size: 12px; }
+body.pak-enterprise .registration-shell .registration-records-toggle > span,
+body.pak-enterprise .management-shell .pm-source-details > summary { color: #145686; font-size: 13px; font-weight: 500; }
+body.pak-enterprise :is(.registration-shell,.management-shell) .time24-input-row .time24-format { color: #455c76; }
+
+/* Work report */
+body.pak-enterprise .registration-shell .registration-form-heading h2 {
+ display: flex; align-items: center; gap: 9px; color: var(--pak-ink); font-size: 18px; font-weight: 600;
+}
+.registration-form-heading h2::before { content: ''; width: 4px; height: 19px; border-radius: 4px; background: #1368bd; }
+body.pak-enterprise .registration-shell .registration-step { padding-block: 13px; }
+body.pak-enterprise .registration-shell .registration-step :is(h3,.field > span) { font-size: 14px; font-weight: 500; margin-bottom: 5px; }
+body.pak-enterprise .registration-shell .registration-step h3 { margin-bottom: 10px; }
+.registration-step > .registration-chips { display: grid; grid-template-columns: repeat(3,minmax(0,1.35fr)) repeat(2,minmax(0,1fr)); }
+body.pak-enterprise .registration-shell .registration-step .registration-chips > button {
+ justify-content: center; padding: 9px 5px; gap: 7px; border-radius: 10px; min-height: 48px; font-size: 14px; font-weight: 500;
+}
+body.pak-enterprise .registration-shell .registration-step .registration-chips > button > span {
+ background: #e4effb; color: #174e82; min-width: 29px; padding: 2px 4px; border-radius: 6px; font-weight: 600; line-height: 1.65;
+}
+body.pak-enterprise .registration-shell .registration-step .registration-chips > button:hover:enabled { border-color: #3475b0; }
+body.pak-enterprise .registration-shell .registration-step .registration-chips > button.selected {
+ background: #e8f3ff; border-color: #1868b2; box-shadow: inset 0 0 0 1px #1868b2; color: #0c4278; font-weight: 600;
+}
+body.pak-enterprise .registration-shell .registration-step .registration-chips > button.selected > span { background: #155da5; color: #fff; }
+@media (max-width:850px) {
+ .registration-step > .registration-chips { grid-template-columns: repeat(auto-fit,minmax(min(150px,100%),1fr)); gap: 6px; }
+ body.pak-enterprise .registration-shell .registration-step .registration-chips > button { font-size: 13px; gap: 5px; line-height: 1.65; }
+}
+@media (max-width:530px) {
+ .registration-step > .registration-chips { grid-template-columns: repeat(2,minmax(0,1fr)); }
+ .registration-step > .registration-chips > button:last-child:nth-child(odd) { grid-column: 1/-1; }
+}

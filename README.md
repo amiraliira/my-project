@@ -1,10 +1,16 @@
 # PAK Maintenance
 
-PAK **2.0.0-rc.13, delivery revision 5** adds PM design with custom intervals, exact 15-day and 45-day schedules, single-year week changes, supervisor delivery checks and text inspection results. It includes the revision 3 location, equipment and reporting changes.
+PAK **2.0.0-rc.13, delivery revision 6** protects historical reports during corrections, exposes blocked PM responsibility and improves OEE editing. Use the matching backend and prebuilt frontend together.
 
-**Updating from revision 3 on core schema 13?** Use the [revision 5 deployment steps](deploy/README.md#updating-from-rc13-revision-3). There are no new dependency pins or schema migrations. Install the matching backend and UI. Existing PM plans keep their current rules until an authorized user changes them. See [PM schedules and weeks](docs/features.md#schedule-a-pm-form).
+**Already running rc13 with company data?** Start with [the data-preserving update](deploy/README.md#existing-rc13-installation). With a verified PostgreSQL core 13, this release requires **no migration, new database, PM reimport, password reset or new runtime dependency**. Keep the existing private configuration and PM originals. OEE remains optional. Check the installed module before considering activation.
 
-For an existing installation, start with the [deployment guide](deploy/README.md#update-the-working-installation). It covers source verification, backup, schema check, backend switch and frontend publication in order.
+The [release notes](CHANGELOG.md) list changes since revision 5. The [operator guide](docs/features.md#schedule-a-pm-form) explains schedules and supervisor changes.
+
+## R6-PM.1 schedule review
+
+A pending PM schedule may refer to a superseded plan. Refreshing alone cannot change its stored base version. Deploy both the R6-PM.1 backend and its rebuilt frontend together. The underlying application still reports revision 6. Keep your existing private configuration and PostgreSQL database. No migration, reimport or new dependency is required on a matching R6 system.
+
+A chief opens **برگه‌ها و تقویم PM → تأیید تغییرات → بررسی و تصمیم**. Compare the current plan with the proposal. Choose the value to retain for each conflicting group. A calendar choice includes the start date, recurrence, annual weeks and year-specific exceptions. Changes in unrelated groups stay in place. Enter a reason and check the confirmation box. If the plan changes again, click **دریافت آخرین وضعیت و بازبینی** and review the new comparison before confirming. The decision note is kept. If changes are already present, confirmation closes the request without publishing a revision. Reject the request to retain every current value. An archived or incompatible sheet requires separate review.
 
 ## Choose your task
 
@@ -66,6 +72,6 @@ cd "$HOME/Desktop/PAK-Project"
 python3 -B tools/verify_source.py
 ```
 
-Expect JSON with `successful: true` and `handoffRevision: 5`. If verification reports a missing file or checksum mismatch, extract a fresh copy of the full archive.
+Expect JSON with `successful: true` and `handoffRevision: 6`. If verification reports a missing file or checksum mismatch, extract a fresh copy of the full archive.
 
 Obtain the complete project from GitHub at the agreed commit or use its matching release ZIP. Preserve exact filenames, including `__init__.py`, `.gitignore`, `.gitattributes` and `.env.example`.

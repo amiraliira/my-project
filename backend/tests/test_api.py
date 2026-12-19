@@ -108,7 +108,7 @@ class RouteTests(unittest.TestCase):
         self.assertFalse(result.payload["productionAccepted"])
         self.assertEqual(result.payload["apiVersion"], 8)
         self.assertEqual(result.payload["schemaVersion"], 13)
-        self.assertEqual(result.payload["packageRevision"], 5)
+        self.assertEqual(result.payload["packageRevision"], 6)
         self.assertIn("pm-exact-days-v1", result.payload["capabilities"])
         self.assertIn("pm-year-weeks-v1", result.payload["capabilities"])
         self.assertIn("personnel-activity-drilldown", result.payload["implementedCapabilities"])

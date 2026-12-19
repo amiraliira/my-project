@@ -40,6 +40,19 @@ class OeeService:
         document['metrics']=calculate(document)
         return document
 
+    def installation_state(self) -> str:
+        """Check optional tables, rights and evidence guards without reading production rows."""
+        from .oee_status import catalog_objects, inspect_oee
+
+        try:
+            with self.db.transaction(write=False) as c:
+                c.execute("SET LOCAL statement_timeout = '1500ms'")
+                state = inspect_oee(c, catalog_objects(c))["status"]
+        except Exception:
+            # Settings and PM remain accessible if the optional module needs repair.
+            return "check"
+        return {"ready": "installed", "oee-missing": "absent"}.get(state, "check")
+
     def ready(self, c):
         if c.is_sqlite or not c.scalar("SELECT to_regclass('public.oee_module') IS NOT NULL"):
             raise ApiError(503, 'بخش کارکرد خطوط هنوز در پایگاه داده فعال نشده است؛ نصب افزونه OEE لازم است.')

@@ -161,7 +161,12 @@ class ReviewCorrectionMixin:
             # The endpoint cannot change assignment. A joint report may already
             # be assigned to another specialty; correcting one's own time does
             # not constitute a new assignment to that person.
-            normalized = self.normalize(c, candidate, user, executed=True, preserve_assignment=True)
+            # A correction cannot retarget the original report. The saved row
+            # also preserves the recorded location after a move or archival.
+            if candidate.get("assetId") != row["asset_id"]:
+                raise ApiError(409, "تجهیز گزارش با سابقهٔ ثبت آن تطابق ندارد. ابتدا سابقه را بررسی کنید.")
+            normalized = self.normalize(c, candidate, user, executed=True,
+                                        preserve_assignment=True, previous=row)
             if original.get("planId"):
                 normalized["planId"] = original["planId"]
             self._preserve_pm(c, row, candidate, normalized, user, False)

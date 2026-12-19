@@ -118,7 +118,10 @@ export default function TechnicianRegistration(context: PageProps) {
   finally { if (!controller.signal.aborted) setOpening(''); }
  }
  return <>
-  <div className="registration-card registration-connection"><div><span>کارتابل من</span><b>{context.user.name}</b></div><div><button className="button secondary small" disabled={loading} onClick={reload}><Icon name="refresh" size={16}/>تازه‌سازی</button></div></div>
+  <div className="registration-card registration-connection">
+   <div><span className="pm-header-icon"><Icon name="orders" size={23}/></span><h1>کارتابل من</h1><span>{context.user.name}</span></div>
+   <button className="button secondary small" disabled={loading} onClick={reload}><Icon name="refresh" size={16}/>تازه‌سازی</button>
+  </div>
   <OwnPerformance user={context.user} revision={performanceRevision}/>
   <div className="technician-tabs" role="tablist" aria-label="بخش‌های کارتابل تکنسین" onKeyDown={event => {
    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || pmBusy) return;
@@ -142,8 +145,9 @@ export default function TechnicianRegistration(context: PageProps) {
   <section id="technician-panel-pm" role="tabpanel" aria-labelledby="technician-tab-pm" hidden={tab !== 'pm'} className="technician-tab-panel">
    <div ref={pmFormRef}>{pmEditing && <PmExecution key={pmEditing.id} order={pmEditing} context={context} saved={reload} reset={resetPm} onBusy={setPmBusy}/>}</div>
    <section className="registration-card technician-pm-inbox" hidden={!!pmEditing}>
-    <div className="technician-pm-heading"><div><h2>برگه‌های PM من</h2><p>برگه را باز کنید، نتیجهٔ بازدید و زمان کار را ثبت کنید و برای تأیید بفرستید.</p></div><span className="technician-pm-refresh"><i aria-hidden="true"/>دریافت خودکار برگه‌های تخصیص‌یافته</span></div>
-    <div className="technician-pm-filters" aria-label="وضعیت برگه‌های من">{([{ value: 'pending', title: 'برای انجام', count: pmCounts.pending }, { value: 'submitted', title: 'ارسال‌شده', count: pmCounts.submitted }, { value: 'completed', title: 'تأییدشده / بسته‌شده', count: pmCounts.completed }] as const).map(item => <button type="button" key={item.value} className={pmView === item.value ? 'active' : ''} aria-pressed={pmView === item.value} disabled={pmBusy} onClick={() => choosePmView(item.value)}>{item.title}<span>{num(item.count, 0)}</span></button>)}</div>
+    <div className="technician-pm-heading"><h2>برگه‌های بازدید</h2>
+     {!!pmTasks.updatedAt && !pmTasks.error && <span className="technician-pm-refresh"><Icon name="clock" size={15}/>آخرین دریافت {dateFa(new Date(pmTasks.updatedAt).toISOString(),true)}</span>}</div>
+    <div className="technician-pm-filters" aria-label="وضعیت برگه‌های من">{([{ value: 'pending', title: 'برای انجام', count: pmCounts.pending }, { value: 'submitted', title: 'ارسال‌شده', count: pmCounts.submitted }, { value: 'completed', title: 'بسته‌شده', count: pmCounts.completed }] as const).map(item => <button type="button" key={item.value} className={pmView === item.value ? 'active' : ''} aria-pressed={pmView === item.value} disabled={pmBusy} onClick={() => choosePmView(item.value)}>{item.title}<span>{num(item.count, 0)}</span></button>)}</div>
     {pmView === 'pending' && (pmCounts.overdue > 0 || pmOverdue) && <label className="checkbox technician-pm-overdue-filter"><input type="checkbox" checked={pmOverdue} onChange={event => { setPmOverdue(event.target.checked); setPmPage(1); }}/>فقط برگه‌های عقب‌افتاده ({num(pmCounts.overdue, 0)})</label>}
     <ErrorBox text={pmTasks.error} retry={pmTasks.reload}/>
     {pmTasks.loading && !pmTasks.data.items.length ? <Loading/> : pmTasks.data.items.map(order => <TechnicianPmCard key={order.id} order={order} opening={opening === order.id} disabled={!!opening || pmBusy} open={() => void edit(order)}/>)}
@@ -160,12 +164,29 @@ const emptyPmPage: TechnicianPmPage = { items: [], total: 0, page: 1, pageSize: 
 function TechnicianPmCard({ order, open, opening, disabled }: { order: WorkOrder; open: () => void; opening: boolean; disabled: boolean }) {
  const late = pmIsOverdue(order);
  const editable = order.canEdit === true;
- return <article className={'technician-pm-card' + (late ? ' overdue' : '') + (order.status === 'returned' ? ' returned' : '')}>
-  <div className="technician-pm-card-title"><span className="technician-pm-icon"><Icon name="plans" size={23}/></span><div><h3>{order.title}</h3><p>{order.hall}{order.pmSpecialty ? ' · ' + order.pmSpecialty : ''}{order.pmAssetCodes?.length ? ' · ' + order.pmAssetCodes.join('، ') : ' · ' + order.assetCode}</p></div></div>
-  <div className="technician-pm-card-meta"><span>مهلت انجام: <b>{dateFa(order.pmWindow?.endDate || order.dueDate)}</b></span><span className="technician-pm-state">{pmStates[order.pmExecutionState || ''] || statuses[order.status]}</span></div>
-  {order.status === 'returned' && <p className="technician-pm-card-hint">برگه برای اصلاح برگشته است؛ توضیح سرپرست را در جزئیات برگه ببینید.</p>}
-  {late && <p className="technician-pm-card-hint">مهلت این برگه گذشته است؛ نتیجهٔ واقعی انجام کار را ثبت کنید.{order.pmOverdueDays !== undefined && order.pmOverdueDays > 0 && ' · ' + num(order.pmOverdueDays, 0) + ' روز تأخیر'}</p>}
-  {order.pmLateExecution && <p className="technician-pm-card-hint">انجام این کار پس از مهلت ثبت شده است.</p>}
-  <button className={'button ' + (editable ? 'primary' : 'secondary')} type="button" disabled={disabled} onClick={open}>{opening ? 'در حال باز کردن برگه…' : editable ? order.status === 'returned' ? 'اصلاح برگه' : 'باز کردن و انجام برگه' : 'مشاهدهٔ برگه و وضعیت تأیید'}<Icon name="arrow" size={17}/></button>
+ const returned = order.status === 'returned';
+ const equipment = order.pmAssetCodes?.length ? order.pmAssetCodes.join('، ') : order.assetCode;
+ const state = returned ? 'نیاز به اصلاح' : late ? 'مهلت گذشته' : order.pmExecutionState === 'assigned'
+  ? 'برای انجام' : pmStates[order.pmExecutionState || ''] || statuses[order.status];
+ return <article className={'technician-pm-card' + (late ? ' overdue' : '') + (returned ? ' returned' : '')}>
+  <div className="technician-pm-card-title">
+   <span className="technician-pm-icon"><Icon name={returned || late ? 'warning' : 'orders'} size={22}/></span>
+   <div><h3>{order.title}</h3>
+    <p>{order.hall && <><Icon name="location" size={15}/>{order.hall}</>}{order.pmSpecialty && <> · {order.pmSpecialty}</>}
+     {equipment && <bdi>{equipment}</bdi>}</p>
+   </div>
+  </div>
+  <div className="technician-pm-card-meta">
+   <span className="technician-pm-state">{state}</span>
+   <span className="technician-deadline"><Icon name="plans" size={15}/>تا {dateFa(order.pmWindow?.endDate || order.dueDate)}</span>
+  </div>
+  <button className={'button ' + (editable ? 'primary' : 'secondary')} type="button" disabled={disabled} onClick={open}>
+   {opening ? 'در حال دریافت…' : editable ? returned ? 'اصلاح برگه' : 'ثبت بازدید' : 'مشاهدهٔ برگه'}<Icon name="arrow" size={16}/>
+  </button>
+  {(returned || late || order.pmLateExecution) && <p className="technician-pm-card-hint">
+   {returned && 'توضیح سرپرست را در برگه بخوانید. '}
+   {late && (order.pmOverdueDays && order.pmOverdueDays > 0 ? num(order.pmOverdueDays, 0) + ' روز تأخیر' : 'مهلت انجام گذشته است.')}
+   {order.pmLateExecution && ' انجام کار پس از مهلت ثبت شد.'}
+  </p>}
  </article>;
 }

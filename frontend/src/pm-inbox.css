@@ -1,5 +1,41 @@
-.pm-overdue-alarm{display:flex;align-items:center;gap:13px;flex-wrap:wrap;padding:15px 17px;margin:15px 0 18px;border:1px solid #9a633d;border-radius:11px;background:#3d2e24;color:#f5c99b;line-height:1.9}
-.pm-overdue-alarm>svg{flex-shrink:0;color:#f6b976}.pm-overdue-alarm>div{flex:1;min-width:180px}.pm-overdue-alarm b{display:block;font-size:14px;font-weight:600}.pm-overdue-alarm p{font-size:11px;color:#e0bfa4;margin:4px 0 0;line-height:2}.pm-overdue-alarm>.button{white-space:normal;color:#f3d2b3;border-color:#9d7352;background:#4a3728}
-.pm-inbox-guidance{color:#a4bbc9;font-size:11px;line-height:2;margin:2px 0 15px}.pm-management-inbox .toolbar select{max-width:330px;min-width:230px}
-.pm-management-task.overdue{border-color:#966442;background:#382e26}.pm-management-state{display:inline-flex;align-items:center;gap:5px;line-height:1.9;color:#adddce}.pm-management-task.overdue .pm-management-state{color:#f4c18e}.pm-management-task p.pm-management-late-hint{color:#edc49e;font-size:11px;line-height:2}
-@media(max-width:600px){.pm-overdue-alarm{padding:13px;gap:10px}.pm-overdue-alarm b{font-size:13px}.pm-overdue-alarm>.button{width:100%;justify-content:center;min-height:42px}.pm-management-inbox .toolbar select{max-width:none;min-width:0;width:100%;flex-basis:100%}}
+/* PM backlog and supervisor workspace */
+.pm-overdue-alarm { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 13px 16px; margin: 12px 0; border: 1px solid #edc186; border-radius: 10px; }
+body.pak-enterprise :is(.registration-shell,.management-shell) .pm-overdue-alarm { background: #fff6e6; border-color: #eac28a; color: #7d3908; }
+.pm-overdue-alarm > div { flex: 1; min-width: 185px; }
+.pm-overdue-alarm b { font-size: 15px; font-weight: 600; }
+.pm-overdue-alarm p { font-size: 13px; line-height: 1.95; color: #724119; margin: 4px 0 0; }
+.pm-overdue-alarm .button { white-space: normal; }
+body.pak-enterprise .management-shell .pm-management-inbox { border-radius: 13px; padding: 17px 19px; }
+body.pak-enterprise .management-shell .pm-management-inbox .management-section-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+body.pak-enterprise .management-shell .pm-management-inbox .management-section-heading h2 { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 16px; margin: 0; }
+body.pak-enterprise .management-shell .pm-management-inbox .management-section-heading > span { padding: 2px 10px; color: #164e8a; background: #e9f2fe; border-radius: 8px; font-size: 14px; }
+body.pak-enterprise .management-shell .pm-management-inbox .toolbar { padding: 9px 13px; background: #f2f6fb; border: 1px solid #dfe8f3; border-radius: 10px; gap: 20px; }
+.pm-management-inbox .toolbar select { max-width: 340px; min-width: 225px; }
+body.pak-enterprise .management-shell .pm-management-inbox .toolbar .button { margin-inline-start: auto; color: #12589e; font-weight: 500; }
+body.pak-enterprise .management-shell .pm-management-inbox .pm-inbox-guidance { margin: 8px 2px 12px; font-size: 13px; }
+body.pak-enterprise .management-shell .pm-management-inbox .pm-management-task {
+ display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+ background: #fff; border: 1px solid #d7e1ed; border-radius: 11px; padding: 13px 17px; margin-top: 10px;
+}
+body.pak-enterprise .management-shell .pm-management-inbox .pm-management-task.overdue { background: #fffcf6; border-color: #e9c48b; }
+.pm-management-task .pm-task-copy { min-width: 0; flex: 1 1 410px; overflow-wrap: anywhere; }
+.pm-task-heading,.pm-task-site,.pm-task-facts,.pm-task-facts > span,.pm-management-state { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 9px; }
+body.pak-enterprise .management-shell .pm-management-task .pm-task-heading h3 { margin: 0; color: #102e4c; font-weight: 600; font-size: 16px; }
+body.pak-enterprise .management-shell .pm-management-task .pm-task-site { font-size: 14px; margin: 6px 0; color: #38536d; }
+.pm-task-facts { gap: 4px 20px; color: #38536d; font-size: 13px; }
+.pm-task-facts svg,.pm-task-site svg { color: #386897; }
+.pm-management-state { display: inline-flex; border-radius: 20px; padding: 3px 11px; color: #115593; background: #e8f2ff; font-weight: 500; font-size: 12px; }
+.pm-management-state::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pm-management-state[data-state=unassigned],.pm-management-task.overdue .pm-management-state { color: #844009; background: #ffefd5; }
+.pm-management-state[data-state=completed] { color: #0c604a; background: #dff6ee; }
+body.pak-enterprise .management-shell .pm-management-task p.pm-management-late-hint { color: #8c3d0a; margin: 6px 0 0; font-size: 13px; }
+body.pak-enterprise .pm-management-task .button.small { font-size: 13px; padding: 8px 15px; min-height: 40px; }
+@media (max-width:600px) {
+ body.pak-enterprise .management-shell .pm-management-inbox { padding: 12px; }
+ body.pak-enterprise .management-shell .pm-management-inbox .toolbar { gap: 7px; padding: 9px; }
+ .pm-overdue-alarm > .button { width: 100%; min-height: 42px; }
+ .pm-management-inbox .toolbar select { max-width: none; min-width: 0; width: 100%; flex-basis: 100%; }
+ body.pak-enterprise .management-shell .pm-management-inbox .pm-management-task { padding: 12px; }
+ .pm-management-task .button-row { width: 100%; }
+ .pm-management-task .button-row .button { flex: 1; }
+}

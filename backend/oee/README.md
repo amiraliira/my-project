@@ -2,7 +2,7 @@
 
 [Project README](../../README.md) · [Backend](../README.md) · [Database upgrade and backup](../schema/README.md) · [Nginx deployment](../../deploy/README.md)
 
-PAK **2.0.0-rc.13, delivery revision 5** requires **core schema 13**. The optional **OEE module uses version 1**.
+PAK **2.0.0-rc.13, delivery revision 6** requires **core schema 13**. The optional **OEE module uses version 1**.
 Verify the core schema and backend startup before activating OEE.
 
 **Already using OEE successfully? No OEE SQL is required for this revision.**
@@ -166,7 +166,7 @@ COMMIT;
 SQL
 ```
 
-Expected core **12**, OEE **1**, two enabled (`O` or `A`) guards, and:
+Expected core **13**, OEE **1**, two enabled (`O` or `A`) guards, and:
 
 | Table | SELECT | INSERT | UPDATE | DELETE / TRUNCATE / TRIGGER |
 | --- | --- | --- | --- | --- |

@@ -169,6 +169,131 @@ class PmGovernanceTests(unittest.TestCase):
         self.assertTrue(self.pm.plan(self.users["head"], plan_id)["mappingConfirmed"])
         self.assertFalse(self.pm.plan(self.users["head"], plan_id)["active"])
 
+    def stale_plan(self, *, identical=False, frequency=None, **concurrent):
+        """A schedule pending on version 4 while another publication creates version 5."""
+        plan = self.published()["planId"]
+        head = self.users["head"]
+        values = dict(assetId="a", supervisorId="sm", startDate="2026-09-23",
+                      slots=[dict(month=7, week=1)], active=False, mappingConfirmed=True,
+                      recurrence=dict(mode="annual-slots"), reason="برنامه اولیه")
+        if frequency:
+            values.update(active=True, startDate="2031-01-01")
+        for version in (1, 2, 3):
+            self.pm.edit_plan(head, plan, dict(values, version=version))
+        proposed = dict(values, version=4, requestKey=uuid4().hex,
+                        slots=[dict(month=9, week=2)], reason="تغییر هفته بازدید")
+        if identical:
+            proposed["slots"] = values["slots"]
+        if frequency:
+            proposed.update(slots=[], recurrence=frequency)
+        item = self.request("PUT", "/api/pm/plans/" + plan, "planner", proposed).payload["changeRequest"]
+        if concurrent:
+            self.pm.edit_plan(head, plan, dict(values, version=4, **concurrent))
+        else:
+            self.pm.transfer_plan_responsibility(head, plan, dict(
+                version=4, previousSupervisorId="sm", supervisorId="se", reason="تغییر سرپرست"))
+        return item["id"], plan
+
+    def test_schedule_review_preserves_later_supervisor_and_immutable_proposal(self):
+        identifier, plan = self.stale_plan()
+        path = "/api/pm/changes/" + identifier
+        self.assert_status(409, lambda: self.decision(identifier))
+        self.assertNotIn("planReview", self.request("GET", path, "planner").payload)
+        detail = self.request("GET", path, "head").payload
+        self.assertEqual(detail["baseVersion"], 4)
+        self.assertIn("planReview", detail)
+        review = detail["planReview"]
+        self.assertEqual((review["currentVersion"], review["templateVersion"]), (5, 1))
+        self.assertEqual(review["preservedGroups"], ["supervisor"])
+        self.assertEqual(review["proposedGroups"], ["calendar"])
+        self.assertEqual(review["current"]["supervisorId"], "se")
+        confirm = dict(currentVersion=5, templateVersion=1, choices={})
+        self.assert_status(409, lambda: self.decision(identifier, planReview=dict(confirm, templateVersion=2)))
+        self.assert_status(400, lambda: self.decision(identifier, planReview=dict(confirm, choices={"supervisor":"proposed"})))
+        self.assert_status(403, lambda: self.pm.decide_change(self.users["planner"], identifier,
+                           dict(version=1, decision="approve", reason="آزمایش", planReview=confirm)))
+        result = self.decision(identifier, planReview=confirm)
+        self.assertEqual((result["status"], result["result"]["version"]), ("approved", 6))
+        self.assertEqual(result["payload"], detail["payload"])
+        self.assertEqual(result["before"], detail["before"])
+        self.assertEqual(result["payload"]["supervisorId"], "sm")
+        self.assertEqual(result["result"]["supervisorId"], "se")
+        self.assertEqual(result["result"]["slots"], [{"month":9, "week":2}])
+        self.assertTrue(self.decision(identifier, planReview=confirm)["replayed"])
+        self.assertEqual(self.pm.plan(self.users["head"], plan)["version"], 6)
+        with self.db.connect() as c:
+            self.assertEqual(c.scalar("SELECT COUNT(*) FROM audit WHERE action='approve-pm-change'"), 1)
+
+    def test_review_approval_cannot_apply_when_plan_changes_again(self):
+        identifier, plan = self.stale_plan()
+        self.pm.transfer_plan_responsibility(self.users["head"], plan, dict(
+            version=5, previousSupervisorId="se", supervisorId="sm", reason="بازبینی دوباره"))
+        self.assert_status(409, lambda: self.decision(identifier,
+            planReview=dict(currentVersion=5, templateVersion=1, choices={})))
+        detail = self.pm.change_request(self.users["head"], identifier)
+        self.assertEqual((detail["status"], detail.get("planReview", {}).get("currentVersion")), ("pending", 6))
+        self.assertEqual(self.decision(identifier, decision="reject")["status"], "rejected")
+        self.assertEqual(self.pm.plan(self.users["head"], plan)["version"], 6)
+
+    def test_two_different_week_changes_require_explicit_choice(self):
+        identifier, plan = self.stale_plan(slots=[dict(month=8, week=3)])
+        detail = self.pm.change_request(self.users["head"], identifier)
+        self.assertEqual(detail.get("planReview", {}).get("conflicts"), ["calendar"])
+        confirm = dict(currentVersion=5, templateVersion=1, choices={})
+        self.assert_status(400, lambda: self.decision(identifier, planReview=confirm))
+        self.assert_status(400, lambda: self.decision(identifier, planReview=dict(confirm, choices={"calendar":"unknown"})))
+        self.assert_status(400, lambda: self.decision(identifier, planReview=dict(confirm, choices={"calendar":"current"})))
+        self.assertEqual(self.pm.plan(self.users["head"], plan)["version"], 5)
+        result = self.decision(identifier, planReview=dict(confirm, choices={"calendar":"proposed"}))
+        self.assertEqual(result["result"]["slots"], [dict(month=9, week=2)])
+
+    def test_already_applied_schedule_closes_without_reissuing_or_touching_plan(self):
+        identifier, plan = self.stale_plan(slots=[dict(month=9, week=2)])
+        before = self.pm.plan(self.users["head"], plan)
+        review = self.pm.change_request(self.users["head"], identifier).get("planReview", {})
+        self.assertTrue(review.get("alreadyApplied"))
+        result = self.decision(identifier, planReview=dict(currentVersion=5, templateVersion=1, choices={}))
+        self.assertEqual(result["status"], "approved")
+        self.assertEqual(self.pm.plan(self.users["head"], plan), before)
+        with self.db.connect() as c:
+            self.assertEqual(c.scalar("SELECT COUNT(*) FROM pm_plan_revisions"), 5)
+
+    def test_baseline_identical_request_can_close_after_version_only_change(self):
+        identifier, plan = self.stale_plan(identical=True, slots=[dict(month=7, week=1)])
+        review = self.pm.change_request(self.users["head"], identifier).get("planReview", {})
+        self.assertTrue(review.get("alreadyApplied"))
+        result = self.decision(identifier, planReview=dict(currentVersion=5, templateVersion=1, choices={}))
+        self.assertEqual(result["status"], "approved")
+        self.assertTrue(result["result"]["alreadyApplied"])
+        self.assertEqual(self.pm.plan(self.users["head"], plan)["version"], 5)
+
+    def test_schedule_review_honors_frequency_and_year_overrides_on_active_plan(self):
+        rule = dict(mode="source-period", unit="day", interval=45, anchorDate="2031-02-01",
+                    meterPolicy="calendar-only", overrides=[dict(year=1410, month=2, week=4, selected=False)])
+        identifier, plan = self.stale_plan(frequency=rule)
+        review = self.pm.change_request(self.users["head"], identifier)["planReview"]
+        self.assertEqual(review["proposed"]["recurrence"], rule)
+        self.assertEqual(review["proposed"]["supervisorId"], "se")
+        confirm = dict(currentVersion=5, templateVersion=1, choices={})
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(lambda _: self.decision(identifier, planReview=confirm), range(2)))
+        self.assertEqual(sum(bool(x.get("replayed")) for x in outcomes), 1)
+        final = self.pm.plan(self.users["head"], plan)
+        self.assertEqual((final["recurrence"], final["active"], final["supervisorId"]), (rule, True, "se"))
+        self.assertEqual(final["version"], 6)
+        with self.db.connect() as c:
+            self.assertEqual(c.scalar("SELECT COUNT(*) FROM pm_weekly_occurrences"), 0)
+
+    def test_review_will_not_reactivate_a_retired_sheet(self):
+        identifier, plan = self.stale_plan()
+        title = self.pm.plan(self.users["head"], plan)["templateId"]
+        self.pm.retire_template(self.users["head"], title, dict(version=1, reason="حذف موقت"))
+        review = self.pm.change_request(self.users["head"], identifier).get("planReview", {})
+        self.assertTrue(review.get("blockedReason"))
+        self.assert_status(409, lambda: self.decision(identifier,
+            planReview=dict(currentVersion=6, templateVersion=2, choices={})))
+        self.assertEqual(self.decision(identifier, decision="reject")["status"], "rejected")
+
     def test_confidential_personnel_boundaries_cover_routes_catalogs_and_exports(self):
         for actor in ("planner", "manager", "sm", "tech"):
             own = self.request("GET", "/api/performance", actor, query={"scope": "own"}).payload

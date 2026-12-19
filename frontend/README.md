@@ -2,7 +2,15 @@
 
 [Start](../README.md) · [Deployment](../deploy/README.md) · [Backend](../backend/README.md)
 
-The React/TypeScript client **2.0.0-rc.13** pairs with API **8**, core schema **12** and capabilities `work-categories-v1` and `activity-reporting-v1`. Publish the matching `dist/` after backend health checks pass. See [Activity reports](../docs/features.md#activity-reports) for chart filters and drilldown.
+The React/TypeScript client **2.0.0-rc.13** pairs with API **8**, core schema **13** and capabilities `work-categories-v1` and `activity-reporting-v1`. Publish the matching `dist/` after backend health checks pass. See [Activity reports](../docs/features.md#activity-reports) for chart filters and drilldown.
+
+## R6-PM.1 schedule review
+
+Use this frontend (R6-UI.2) with the matching **R6-PM.1 backend**. The older display update alone cannot repair stale approvals. See [the PM review update](../README.md#r6-pm1-schedule-review) before publishing.
+
+This frontend uses the R6 API and the existing database. The PM progress indicator counts filled results, including zero. It does not save, send or approve a sheet. On phones, regular inspection rows show each result below its activity. Tables with merged cells keep their original structure and scroll horizontally.
+
+To retest locally after building, run `node --test tests/pm-workspace.browser.cjs tests/pm-change-review.browser.cjs` with Playwright and Chromium available. Set `PLAYWRIGHT_DIR` or `CHROME_BIN` for installations outside the standard paths. The test intercepts all requests and uses synthetic tasks.
 
 ## Files
 

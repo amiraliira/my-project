@@ -16,14 +16,43 @@ export function ServerTable<T>({ result, changePage, busy, ...table }: { result:
 }
 
 /** Search and selected-id hydration are bounded independently; catalogs never enter bootstrap. */
-export function CatalogSelect({ kind, value, onChange, onSelected, filters = {}, placeholder = 'جستجو و انتخاب', required = false, disabled = false, fallbackLabel = '' }: { kind: Kind; value: string; onChange: (id: string) => void; onSelected?: (item: CatalogItem) => void; filters?: Record<string, string>; placeholder?: string; required?: boolean; disabled?: boolean; fallbackLabel?: string }) {
+export function CatalogSelect({ kind, value, onChange, onSelected, filters = {}, placeholder = 'جستجو و انتخاب', required = false, disabled = false, fallbackLabel = '', linkedAssets }: { kind: Kind; value: string; onChange: (id: string) => void; onSelected?: (item: CatalogItem) => void; filters?: Record<string, string>; placeholder?: string; required?: boolean; disabled?: boolean; fallbackLabel?: string; linkedAssets?: ReadonlyMap<string, Asset | null | undefined> }) {
  const [open, setOpen] = useState(false), [query, setQuery] = useState(''), [page, setPage] = useState(1), [selected, setSelected] = useState<CatalogItem | null>(null), [selectedError, setSelectedError] = useState('');
  const root = useRef<HTMLDivElement>(null), notifySelected = useRef(onSelected); notifySelected.current = onSelected;
  const search = useDebounce(query, 200), filterQuery = new URLSearchParams(filters).toString();
  const path = '/catalog/' + kind + '?' + new URLSearchParams({ ...filters, q: search, page: String(page), pageSize: '25' });
  const resource = useResource<PageResult<CatalogItem>>(path, emptyPage(), 0, open && !disabled);
  useEffect(() => { setPage(1); }, [search, filterQuery]);
- useEffect(() => { setSelected(null); setSelectedError(''); if (!value) return; const controller = new AbortController(); api<PageResult<CatalogItem>>('/catalog/' + kind + '?ids=' + encodeURIComponent(value), { signal: controller.signal }).then(result => { if (controller.signal.aborted) return; const item = result.items.find(entry => entry.id === value); if (item) { setSelected(item); notifySelected.current?.(item); } else setSelectedError('گزینه انتخاب‌شده پیدا نشد؛ دوباره انتخاب کنید.'); }).catch(error => { if (!controller.signal.aborted) setSelectedError(errorText(error)); }); return () => controller.abort(); }, [kind, value]);
+ // The line editor resolves its initial asset IDs in batches. Selections made
+ // after opening it, and all other forms, keep normal single-ID hydration.
+ const batched = kind === 'assets' && linkedAssets?.has(value);
+ const linked = batched ? linkedAssets?.get(value) : undefined;
+ useEffect(() => {
+  // Keep the search result visible while checking its id, including on slow links.
+  setSelected(previous => !batched && value && previous?.id === value ? previous : null);
+  setSelectedError('');
+  if (!value) return;
+  const missing = 'گزینه انتخاب‌شده پیدا نشد؛ دوباره انتخاب کنید.';
+  if (batched) {
+   if (linked === null) setSelectedError(missing);
+   else if (linked?.id === value) {
+    setSelected(linked);
+    notifySelected.current?.(linked);
+   }
+   return;
+  }
+  const controller = new AbortController();
+  api<PageResult<CatalogItem>>('/catalog/' + kind + '?ids=' + encodeURIComponent(value), { signal: controller.signal })
+   .then(result => {
+    if (controller.signal.aborted) return;
+    const item = result.items.find(entry => entry.id === value);
+    if (!item) { setSelected(null); setSelectedError(missing); return; }
+    setSelected(item);
+    notifySelected.current?.(item);
+   })
+   .catch(error => { if (!controller.signal.aborted) { setSelected(null); setSelectedError(errorText(error)); } });
+  return () => controller.abort();
+ }, [kind, value, batched, linked]);
  useEffect(() => { const close = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); }; document.addEventListener('pointerdown', close); return () => document.removeEventListener('pointerdown', close); }, []);
  useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
  const itemLabel = (item: CatalogItem) => kind === 'people' ? item.name : item.code + ' — ' + item.name;

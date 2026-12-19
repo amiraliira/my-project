@@ -48,7 +48,8 @@ function ActivityBars({ groups, filter, select }: { groups: ActivityGroup[]; fil
   const hall = groupBy === 'line' ? (group.hall || 'سالن تعیین نشده') + ' · ' : '';
   return <button className="activity-bar" type="button" key={JSON.stringify([group.hall, group.line])}
    onClick={() => select(group)} aria-label={hall + title + '، ' + description + '؛ مشاهده فعالیت‌ها'}>
-   <span><b>{title}</b><small>{hall}{num(group.activityCount, 0)} فعالیت</small></span>
+   <span><b>{title}</b>{(hall || metric !== 'activityCount') &&
+    <small>{metric === 'activityCount' ? (group.hall || 'سالن تعیین نشده') : <>{hall}{num(group.activityCount, 0)} فعالیت</>}</small>}</span>
    <span className="activity-bar-track" aria-hidden="true"><i style={{ width: (value ?? 0) / maximum * 100 + '%' }}/></span>
    <strong>{value === null ? 'نامشخص' : <>{num(value, 0)}<small>{unit}</small></>}</strong>
    <Icon name="arrow" size={14}/>

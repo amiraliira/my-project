@@ -112,11 +112,25 @@ class Scheduler:
     def __init__(self, services, enabled=True):
         self.services, self.enabled = services, enabled
         self._stop = asyncio.Event()
+        self._progress = (None, False)
+
+    def status(self) -> dict:
+        success, failed = self._progress
+        return {"enabled": self.enabled, "lastSuccessAt": success, "failed": failed}
 
     def tick(self, instant=None):
         if not self.enabled or self._stop.is_set():
             return 0
-        instant = instant or datetime.now(timezone.utc)
+        try:
+            count = self._issue(instant or datetime.now(timezone.utc))
+        except Exception:
+            self._progress = (self._progress[0], True)
+            raise
+        if not self._stop.is_set():
+            self._progress = (datetime.now(timezone.utc).isoformat(), False)
+        return count
+
+    def _issue(self, instant: datetime) -> int:
         issued = 0
         for _ in range(self.PM_BATCHES_PER_TICK):
             if self._stop.is_set() or not self.services.pm.has_due(instant):
@@ -228,6 +242,7 @@ def create_app(config, *, services=None):
         # A fresh event per lifecycle also permits a clean repeated local test
         # lifecycle without keeping an already-stopped scheduler instance.
         scheduler = Scheduler(services, config.scheduling_enabled)
+        api.scheduler = scheduler
         task = asyncio.create_task(scheduler.run()) if scheduler.enabled else None
         services.backup.start_automatic()
         try:

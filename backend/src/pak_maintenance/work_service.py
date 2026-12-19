@@ -832,6 +832,98 @@ FROM assets a WHERE o.id=:id AND o.version=:version AND a.id=:asset""", args)
             return self.view(c, c.one("SELECT * FROM orders WHERE id=:id", {"id": order_id}), user, detail=True)
         return self.db.run_transaction(operation)
 
+    @staticmethod
+    def _record_invalid_plans(c, actor, warnings) -> None:
+        """Keep a single repair notice per plan version, even on repeated timer ticks."""
+        if not warnings:
+            return
+        membership, args = _in_list(warnings)
+        prior = c.query(
+            "SELECT entity_id,details FROM audit WHERE entity='plan' "
+            "AND action='legacy-pm-invalid' AND entity_id IN " + membership, args
+        )
+        seen = {(row["entity_id"], row["details"]) for row in prior}
+        for identifier, details in warnings.items():
+            if (identifier, json_dump(details)) not in seen:
+                audit(c, actor, "legacy-pm-invalid", "plan", identifier, details)
+
+    @staticmethod
+    def legacy_plan_issue(plan, body) -> str:
+        """Validate one old document without interpreting errors in the database itself."""
+        if not isinstance(body, dict):
+            return "invalid-plan-body"
+        for key in ("assigneeId", "title", "description"):
+            field = body.get(key, "")
+            if not isinstance(field, str) or "\x00" in field:
+                return "invalid-plan-body"
+        if not body.get("assigneeId"):
+            return "invalid-plan-body"
+        # A document may be valid JSON but contain activities which cannot
+        # be rendered or submitted. Leave the original intact for repair.
+        if not isinstance(body.get("checklist", []), list):
+            return "invalid-plan-body"
+        try:
+            for item in items(body, "checklist", 200):
+                if not text(item, "text", 500):
+                    return "invalid-plan-body"
+                boolean(item.get("done"))
+        except ApiError:
+            return "invalid-plan-body"
+        if type(plan["interval_days"]) is not int or not 1 <= plan["interval_days"] <= 3660:
+            return "invalid-interval"
+        try:
+            WorkService.date(plan["next_due"], "موعد")
+        except ApiError:
+            return "invalid-due-date"
+        return ""
+
+    @staticmethod
+    def read_legacy_plan(plan) -> tuple[dict, str]:
+        try:
+            body = json_load(plan["body"])
+        except (ValueError, RecursionError):
+            return {}, "invalid-plan-body"
+        issue = WorkService.legacy_plan_issue(plan, body)
+        return ({} if issue == "invalid-plan-body" else body), issue
+
+    def _legacy_due_plans(self, c, actor, cutoff, limit=200) -> list:
+        """Seek past blocked rows. Select the full batch before advancing any plan."""
+        selected = []
+        cursor = ""
+        params = {"today": cutoff, "limit": limit}
+        scoped = actor is not None and actor.role == "supervisor"
+        # Every page moves strictly forward on the unique (next_due, id)
+        # tuple in this transaction's fixed snapshot. No OFFSET or re-reading.
+        while len(selected) < limit:
+            rows = c.query(
+                "SELECT * FROM plans WHERE active=1 AND next_due<=:today" + cursor +
+                " ORDER BY next_due,id LIMIT :limit", params
+            )
+            if not rows:
+                break
+            decoded = [(row, *self.read_legacy_plan(row)) for row in rows]
+            ids = sorted({body["assigneeId"] for _, body, issue in decoded if not issue})
+            available = set()
+            if ids:
+                membership, bindings = _in_list(ids)
+                people = c.query("SELECT id,specialty FROM users WHERE active=1 AND id IN " + membership, bindings)
+                available = {p["id"] for p in people if not scoped or p["specialty"] == actor.specialty}
+            warnings = {}
+            for plan, body, issue in decoded:
+                if issue:
+                    if not scoped:
+                        warnings[plan["id"]] = dict(version=plan["version"], reason=issue)
+                elif body["assigneeId"] in available:
+                    selected.append((plan, body))
+                    if len(selected) == limit:
+                        break
+            self._record_invalid_plans(c, actor, warnings)
+            if len(rows) < limit:
+                break
+            cursor = " AND (next_due,id)>(:last_due,:last_id)"
+            params.update(last_due=rows[-1]["next_due"], last_id=rows[-1]["id"])
+        return selected
+
     def generate_pm(self, actor=None):
         """Legacy interval-day plans; missed occurrences advance one interval."""
         if actor is not None:
@@ -842,19 +934,15 @@ FROM assets a WHERE o.id=:id AND o.version=:version AND a.id=:asset""", args)
             if actor is not None:
                 from .security import assert_live_actor
                 assert_live_actor(c, actor)
-            assigned = "json_extract(p.body,'$.assigneeId')" if c.is_sqlite else "(p.body::jsonb->>'assigneeId')"
-            specialty_scope = " AND assigned.specialty=:specialty" if actor and actor.role == "supervisor" else ""
-            plans = c.query("SELECT p.* FROM plans p JOIN users assigned ON assigned.id=" + assigned + " AND assigned.active=1 WHERE p.active=1 AND p.next_due<=:today" + specialty_scope + " ORDER BY p.next_due,p.id LIMIT 200", {"today": today(), "specialty": actor.specialty if actor else ""})
+            plans = self._legacy_due_plans(c, actor, today())
             creator = c.scalar("SELECT id FROM users WHERE role='admin' AND active=1 ORDER BY id LIMIT 1") if plans else None
             if plans and creator is None:
                 raise ApiError(409, "مدیر فعال وجود ندارد.")
             count = 0
-            for plan in plans:
-                due, plan_id, body = plan["next_due"], plan["id"], json_load(plan["body"])
+            for plan, body in plans:
+                due, plan_id = plan["next_due"], plan["id"]
                 interval = plan["interval_days"]
-                if type(interval) is not int or not 1 <= interval <= 3660:
-                    raise ApiError(409, "فاصله برنامه PM معتبر نیست؛ برنامه را بازبینی کنید.")
-                next_due = (Date.fromisoformat(self.date(due, "موعد")) + timedelta(days=interval)).isoformat()
+                next_due = (Date.fromisoformat(due) + timedelta(days=interval)).isoformat()
                 existing = c.scalar("SELECT COUNT(*) FROM pm_occurrences WHERE plan_id=:plan AND due_date=:due", {"plan": plan_id, "due": due})
                 if not existing:
                     identifier, stamp = str(uuid4()), now()

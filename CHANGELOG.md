@@ -1,5 +1,16 @@
 # Changelog
 
+## rc13 revision 6 - Operational fixes and data continuity (2026-12-18)
+
+- Correct time and parts on a submitted report with its original archived equipment. Preserve its recorded hall and reject inconsistent targets.
+- Identify active PM plans with an ineligible supervisor and let the technical head reassign future visits with a reason. Existing issued work stays intact. Bulk setup reads selected plans together, retaining per-plan conflicts and replay protection.
+- Use the issuance date policy when editing legacy plans. Isolate invalid rows from valid due work and record the reason without automatically changing the affected source documents.
+- Keep OEE edits across delayed responses, preserve a preview after equivalent number formatting and batch asset labels by count and URL length. The approved CIP rule and final-sheet reporting policy stay in place.
+- Expose core readiness at `/api/ready`. Show the backend revision, optional OEE installation status and the last successful PM scheduler scan in Settings for authorized roles.
+- Defer incomplete archive checks after a hash timeout without starting a premature backup. Missing or changed files remain actionable. Scheduled backups still run on time.
+- Compare table counts and digests before and after a paused switch using `backend/tools/check_continuity.py`. PostgreSQL core 13, OEE 1, API 8, schema SQL and dependency pins are unchanged.
+- Move the work-report workflow suite to disposable PostgreSQL fixtures. Align legacy checks and OEE instructions with core 13.
+
 ## rc13 revision 5 - PM planning and execution (2026-12-14)
 
 - Choose a custom interval while designing a new PM sheet or editing its execution plan. The first proposed week starts on an eligible Saturday.

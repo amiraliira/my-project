@@ -30,6 +30,7 @@ class Snapshot:
     created_at: datetime | None = None
 
 
+_CHECK_DELAYED = "بررسی سلامت فایل پشتیبان هنوز کامل نشده است. بررسی دوباره انجام می‌شود. زمان پشتیبان بعدی تغییری نکرده است."
 _BACKUP_ERROR = "پشتیبان انجام نشد؛ مسیر، فضای دیسک و دسترسی پوشهٔ پشتیبان را بررسی کنید."
 _REGISTRY_ERROR = "فهرست پشتیبان‌های خودکار معتبر نیست؛ هیچ نسخه‌ای حذف نشد. پوشهٔ پشتیبان را بررسی کنید."
 _CLEANUP_ERROR = "پشتیبان جدید تهیه شد؛ حذف نسخه‌های قدیمی کامل نشد. فایل‌های تغییرکرده یا دارای مشکل دسترسی حذف نشده‌اند."
@@ -65,6 +66,9 @@ class BackupService:
         self._interval_hours = interval_hours
         self._retention_count = retention_count
         self._last_completed_at = None
+        self._pending_check = None
+        self._retry_check_at = 0.0
+        self._check_delay = 0
         self._last_manual_completed_at = None
         self._last_error = None
         self._cleanup_error = None
@@ -244,15 +248,30 @@ class BackupService:
         registry["snapshots"] = retained
         registry["cleanupError"] = failed
 
-    def _latest_registered_intact(self, registry):
+    def _latest_registered_intact(self, registry) -> bool | None:
+        """Return None on verification timeout. Do not equate slow media with corruption."""
         if not registry["snapshots"]:
             return False
         latest = max(registry["snapshots"], key=lambda row: (row["createdAt"], row["file"]))
         try:
             path = self._local_path(self.directory / latest["file"])
-            return (path.is_file() and path.stat().st_size == latest["bytes"] and
-                    self._hash_file(path, time.monotonic() + 30) == latest["sha256"])
-        except Exception:
+            info = path.stat()
+            if not path.is_file() or info.st_size != latest["bytes"]:
+                return False
+            key = (latest["file"], latest["sha256"], info.st_ino, info.st_mtime_ns)
+            if self._pending_check == key and time.monotonic() < self._retry_check_at:
+                return None
+            try:
+                digest = self._hash_file(path, time.monotonic() + 30)
+            except TimeoutError:
+                previous = self._check_delay if self._pending_check == key else 0
+                self._check_delay = min(3600, max(600, previous * 2))
+                self._pending_check = key
+                self._retry_check_at = time.monotonic() + self._check_delay
+                return None
+            self._pending_check = None
+            return digest == latest["sha256"]
+        except (OSError, ValueError):
             return False
 
     def run_automatic_if_due(self):
@@ -268,8 +287,14 @@ class BackupService:
                     raise
                 self._record_registry_state(registry)
                 completed = self._last_completed_at
-                if completed is not None and datetime.now(timezone.utc) < completed + timedelta(hours=self._interval_hours) and self._latest_registered_intact(registry):
-                    return None
+                if completed is not None and datetime.now(timezone.utc) < completed + timedelta(hours=self._interval_hours):
+                    verified = self._latest_registered_intact(registry)
+                    if verified is None:
+                        with self._state_lock:
+                            self._last_error = _CHECK_DELAYED
+                        return None
+                    if verified:
+                        return None
                 snapshot = self._create_snapshot(120, automatic=True)
                 registry["snapshots"].append({"file": snapshot.path.name, "createdAt": snapshot.created_at.isoformat(),
                                               "bytes": snapshot.size, "sha256": snapshot.sha256})

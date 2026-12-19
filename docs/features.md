@@ -34,6 +34,14 @@ Archive unused locations or equipment to remove them from new selections. Report
 
 ## PM forms and responsibility
 
+### Recover a blocked schedule
+
+When an active plan has no eligible supervisor, the PM screen shows the number of affected plans. As technical head, open **اصلاح مسئول برنامه‌ها**, find the affected form, then choose **اصلاح مسئول برنامه**. Select the active supervisor by name, unit and personnel code. Enter a reason and confirm. For utilities, check the selected Energy supervisor against the approved assignment. A form's specialty alone does not determine its supervisor.
+
+The new supervisor receives unissued visits when issuance next runs. Already issued tasks stay with their recorded supervisor. Review open tasks separately in **بازبینی ارجاع PM**. After a conflict refresh the plan and inspect the new version before retrying. No name-based bulk transfer occurs.
+
+In **تنظیمات سامانه**, check **صدور خودکار PM** and **آخرین بررسی موفق PM**. These fields describe this running worker. A successful scan can issue zero visits. Confirm delivery in the recipient's inbox. A disabled worker stays disabled until the operator explicitly enables scheduling. An invalid legacy interval plan remains visible for review and will not hold up unrelated valid visits.
+
 Authorized editors can change activity text and add/remove activities through the application's PM editor. A PDF export represents the current saved revision. Issued original submission evidence is preserved separately from later corrections.
 
 Head/manager can select any eligible active supervisor for PM execution, independently of the technical form classification. Correction of untouched issued drafts is audited and clears the previous assignee. The responsible supervisor chooses a technician from the execution team. The original issued identity and completed evidence remain unchanged.

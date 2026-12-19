@@ -103,11 +103,15 @@ class OeeServiceCase(unittest.TestCase):
 
     def test_module_enable_is_idempotent_and_does_not_reset_data(self):
         sheet=self.request('POST','/api/oee/sheets',actor='planner',body=self.body()).payload
+        with self.owner.connect() as c:
+            core_before = c.scalar('SELECT version FROM schema_version')
+        self.assertEqual(core_before, self.services.db.schema_version)
         result=enable_oee(self.owner,runtime_user=self.services.db.config.user)
         self.assertTrue(result['alreadyApplied'])
         with self.owner.connect() as c:
             self.assertEqual(c.scalar('SELECT COUNT(*) FROM oee_sheets'),1)
-            self.assertEqual(c.scalar('SELECT version FROM schema_version'),12)
+            self.assertEqual(c.scalar('SELECT version FROM schema_version'), core_before)
+            self.assertEqual(c.scalar('SELECT version FROM oee_module'), 1)
         with self.assertRaises(Exception):
             with self.services.db.transaction() as c:c.execute('DELETE FROM oee_sheets WHERE id=:id',dict(id=sheet['id']))
 

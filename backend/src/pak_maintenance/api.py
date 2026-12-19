@@ -8,6 +8,7 @@ from http.cookies import SimpleCookie, CookieError
 from pathlib import Path
 import re
 import sqlite3
+from threading import BoundedSemaphore
 from typing import Any
 
 from . import __version__, __package_revision__
@@ -117,6 +118,8 @@ class Route:
 class Api:
     def __init__(self, services, config):
         self.services, self.config = services, config
+        self.scheduler = None
+        self._probe_slots = BoundedSemaphore(2)
         self.routes = []
         self._bind()
 
@@ -241,6 +244,36 @@ class Api:
         return Result(binary=content, media_type="application/pdf", headers=(
             ("content-disposition", 'attachment; filename="' + name + '"'),))
 
+    def readiness(self, request, user) -> Result:
+        """Bound parallel probes and disclose no connection details on failure."""
+        ready = False
+        if self._probe_slots.acquire(blocking=False):
+            try:
+                ready = self.services.db.core_ready()
+            except Exception:
+                ready = False
+            finally:
+                self._probe_slots.release()
+        return Result({"status": "ready" if ready else "unavailable"},
+                      200 if ready else 503, headers=(("cache-control", "no-store"),))
+
+    def settings(self, request, user) -> dict:
+        status = {
+            "companyName": self.config.company_name,
+            "databaseMode": self.config.database.provider,
+            "version": __version__,
+            "packageRevision": __package_revision__,
+            "timezone": "Asia/Tehran",
+            "automaticBackup": self.services.backup.status() if user.role == "admin" else None,
+            "backupPolicy": ("پشتیبان PostgreSQL با ابزار بومی تهیه و ساختار کامل آن بررسی می‌شود. "
+                             "نگهداری دوره‌ای فقط برای نسخه‌های خودکار ثبت‌شده و بدون تغییر است. "
+                             "بازیابی را در پایگاه دادهٔ جداگانه آزمایش کنید."),
+        }
+        if user.role in {"admin", "head", "manager", "planner"}:
+            status["oeeState"] = self.services.oee.installation_state()
+            status["pmScheduler"] = self.scheduler.status() if self.scheduler else None
+        return status
+
     def _bind(self):
         self.add("POST", "/api/pm/templates/{id}/preview-activities", lambda r, u, id: self.services.pm.preview_activities(u, id, r.json()), roles=(*CHIEFS, *PM_PROPOSERS))
         self.add("GET", "/api/pm/tasks/{id}/responsibility", lambda r, u, id: self.services.pm.responsibility(u, id), roles=("head", "manager"))
@@ -257,6 +290,7 @@ class Api:
         chiefs = CHIEFS
         management = ("admin", "head", "manager", "planner")
         inbox_roles = ("supervisor", "planner", "head", "manager", "admin")
+        add("GET", "/api/ready", self.readiness, public=True)
         add("GET", "/api/health", lambda r, u: {"status": "ok", "database": self.config.database.provider,
             "version": __version__, "packageRevision": __package_revision__, "apiVersion": 8, "schemaVersion": 13,
             "databaseProvider": self.config.database.provider,
@@ -390,9 +424,7 @@ class Api:
         add("GET", "/api/imports/preview", lambda r, u: s.master.import_preview(u), roles=("admin", *chiefs))
         add("GET", "/api/imports/legacy", lambda r, u: s.master.legacy(u, paged=r.boolean("paged"), **self.page(r)), roles=chiefs)
         add("POST", "/api/imports/legacy", lambda r, u: s.master.import_legacy(u, r.json()), roles=("admin",))
-        add("GET", "/api/settings", lambda r, u: {"companyName": self.config.company_name, "databaseMode": self.config.database.provider,
-            "version": __version__, "timezone": "Asia/Tehran", "automaticBackup": s.backup.status() if u.role == "admin" else None,
-            "backupPolicy": "پشتیبان PostgreSQL با ابزار بومی تهیه و ساختار کامل آن بررسی می‌شود؛ فقط پشتیبان‌های خودکار ثبت‌شده و بدون تغییر مشمول نگهداری دوره‌ای هستند. آزمون بازیابی در پایگاه جداگانه انجام می‌شود."})
+        add("GET", "/api/settings", self.settings)
         add("GET", "/api/backup", self.backup, roles=("admin",))
         from .exports import report
         for name in ("works", "people", "stock", "consumption", "consumption-details"):

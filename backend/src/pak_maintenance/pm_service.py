@@ -11,7 +11,7 @@ from .common import ApiError,audit,now,dumps,loads
 from . import pm_calendar as cal,pm_form_info as info,pm_schedule as schedule
 from .pm_template_lifecycle import TemplateLifecycleMixin
 from .pm_governance import PmGovernanceMixin
-from .pm_responsibility import PmResponsibilityMixin, effective_owner, owner_sql
+from .pm_responsibility import ELIGIBLE_PM_OWNER, PmResponsibilityMixin, effective_owner, owner_sql
 from .permissions import CHIEFS
 
 
@@ -238,7 +238,7 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
     def has_due(self,instant=None,actor=None):
         instant=instant or datetime.now(timezone.utc)
         with self.db.connect() as c:
-            return bool(c.scalar("SELECT CASE WHEN EXISTS(SELECT 1 FROM pm_weekly_plans p JOIN pm_templates f ON f.id=p.template_id AND f.mapping_status<>'retired' JOIN users u ON u.id=p.supervisor_id AND u.active=1 AND u.role='supervisor' AND trim(u.specialty)<>'' WHERE p.active=1 AND p.mapping_confirmed=1 AND p.next_scan<=:today"+(" AND p.supervisor_id=:owner" if actor and actor.role=="supervisor" else "")+") THEN 1 ELSE 0 END",dict(today=cal.tehran_date(instant).isoformat(),owner=actor.id if actor else None)))
+            return bool(c.scalar("SELECT CASE WHEN EXISTS(SELECT 1 FROM pm_weekly_plans p JOIN pm_templates f ON f.id=p.template_id AND f.mapping_status<>'retired' JOIN users u ON u.id=p.supervisor_id AND "+ELIGIBLE_PM_OWNER+" WHERE p.active=1 AND p.mapping_confirmed=1 AND p.next_scan<=:today"+(" AND p.supervisor_id=:owner" if actor and actor.role=="supervisor" else "")+") THEN 1 ELSE 0 END",dict(today=cal.tehran_date(instant).isoformat(),owner=actor.id if actor else None)))
 
     def generate(self,instant=None,actor=None):
         if actor and (not actor.active or actor.role not in ("head","manager","admin","planner","supervisor")):raise ApiError(403,"صدور برنامه برای این حساب مجاز نیست.")
@@ -248,7 +248,7 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
                 from .security import assert_live_actor
                 assert_live_actor(c,actor)
             count=0
-            plans=c.query("SELECT p.* FROM pm_weekly_plans p JOIN pm_templates f ON f.id=p.template_id AND f.mapping_status<>'retired' JOIN users u ON u.id=p.supervisor_id AND u.active=1 AND u.role='supervisor' AND trim(u.specialty)<>'' WHERE p.active=1 AND p.mapping_confirmed=1 AND p.next_scan<=:today"+(" AND p.supervisor_id=:owner" if actor and actor.role=="supervisor" else "")+" ORDER BY p.next_scan,p.id LIMIT 25"+("" if c.is_sqlite else " FOR UPDATE OF p"),dict(today=iso,owner=actor.id if actor else None))
+            plans=c.query("SELECT p.* FROM pm_weekly_plans p JOIN pm_templates f ON f.id=p.template_id AND f.mapping_status<>'retired' JOIN users u ON u.id=p.supervisor_id AND "+ELIGIBLE_PM_OWNER+" WHERE p.active=1 AND p.mapping_confirmed=1 AND p.next_scan<=:today"+(" AND p.supervisor_id=:owner" if actor and actor.role=="supervisor" else "")+" ORDER BY p.next_scan,p.id LIMIT 25"+("" if c.is_sqlite else " FOR UPDATE OF p"),dict(today=iso,owner=actor.id if actor else None))
             for row in plans:
                 p=parse(row["body"]);cursor=row["cursor_month"];current=cal.month_key(today);next_scan=iso;activation=date.fromisoformat(row["start_date"]);effective=cal.parse_utc(p["effectiveFromUtc"])
                 for _ in range(24):
@@ -383,9 +383,24 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
 
     def require_drained(self,c,instant,plan_id=None,template_id=None):
         today=cal.tehran_date(instant);current=cal.month_key(today)
-        rows=c.query("SELECT id,start_date,cursor_month,body FROM pm_weekly_plans WHERE active=1 AND mapping_confirmed=1 AND next_scan<=:today AND (CAST(:plan AS TEXT) IS NULL OR id=:plan) AND (CAST(:template AS TEXT) IS NULL OR template_id=:template) ORDER BY id LIMIT 26",dict(today=today.isoformat(),plan=plan_id,template=template_id))
-        def pending():raise ApiError(409,"صدور برگه‌های سررسیدشدهٔ قبلی هنوز کامل نشده است. ابتدا برگه‌های سررسیدشده را صادر کنید، سپس صفحه را تازه و تغییر را ثبت کنید.")
-        if len(rows)>25:pending()
+        rows = c.query(
+            "SELECT p.id,p.start_date,p.cursor_month,p.body,u.id AS eligible_owner "
+            "FROM pm_weekly_plans p LEFT JOIN users u ON u.id=p.supervisor_id AND " + ELIGIBLE_PM_OWNER +
+            " WHERE p.active=1 AND p.mapping_confirmed=1 AND p.next_scan<=:today "
+            "AND (CAST(:plan AS TEXT) IS NULL OR p.id=:plan) "
+            "AND (CAST(:template AS TEXT) IS NULL OR p.template_id=:template) ORDER BY p.id LIMIT 26",
+            dict(today=today.isoformat(), plan=plan_id, template=template_id),
+        )
+
+        def pending(blocked):
+            if blocked:
+                raise ApiError(409, "صدور نوبت‌های قبلی به سرپرست معتبر نیاز دارد. رئیس از بخش «راه‌اندازی برنامه‌ها» "
+                                    "گزینهٔ «اصلاح مسئول برنامه» را بزند و پس از صدور نوبت‌ها دوباره تلاش کند.")
+            raise ApiError(409, "صدور برگه‌های سررسیدشدهٔ قبلی هنوز کامل نشده است. ابتدا برگه‌های سررسیدشده "
+                                "را صادر کنید، سپس صفحه را تازه و تغییر را ثبت کنید.")
+
+        if len(rows) > 25:
+            pending(any(row["eligible_owner"] is None for row in rows))
         for row in rows:
             p=parse(row["body"]);cursor=row["cursor_month"];activation=date.fromisoformat(row["start_date"]);effective=cal.parse_utc(p["effectiveFromUtc"])
             for _ in range(24):
@@ -394,9 +409,9 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
                     slot = window.slot
                     start,_=window.utc_window()
                     if window.start_date<activation or start<effective or start>instant:continue
-                    if not c.scalar("SELECT COUNT(*) FROM pm_weekly_occurrences WHERE plan_id=:id AND persian_year=:year AND month=:month AND week=:week",dict(id=row["id"],year=window.persian_year,month=slot.month,week=slot.ordinal)):pending()
+                    if not c.scalar("SELECT COUNT(*) FROM pm_weekly_occurrences WHERE plan_id=:id AND persian_year=:year AND month=:month AND week=:week",dict(id=row["id"],year=window.persian_year,month=slot.month,week=slot.ordinal)):pending(row["eligible_owner"] is None)
                 cursor=cal.next_month(cursor)
-            if cursor<=current:pending()
+            if cursor<=current:pending(row["eligible_owner"] is None)
 
     def edit_plan(self,user,id,input,instant=None):
         require_chief(user);why=reason(input);start=validate_date(text(input,"startDate",10),"شروع برنامه");requested_asset=text(input,"assetId",100);owner=text(input,"supervisorId",100)

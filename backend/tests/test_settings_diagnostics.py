@@ -52,6 +52,13 @@ class SettingsDiagnosticsTests(unittest.TestCase):
         return subprocess.run([sys.executable, "-B", str(BACKEND / "tools/check_installation.py"), "--config"],
             env=environment, cwd=BACKEND, capture_output=True, text=True, timeout=30)
 
+    def test_preflight_reports_effective_worker_flags(self):
+        result = self.run_preflight(PAK_SCHEDULING_ENABLED="true", PAK_AUTOMATIC_BACKUP_ENABLED="false")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("PM scheduling: enabled", result.stdout)
+        self.assertIn("Automatic backups: disabled", result.stdout)
+        self.assertNotIn(self.secret, result.stdout + result.stderr)
+
     def test_compatibility_entry_reexports_same_implementation(self):
         self.assertIs(compatibility_settings.load_config, settings.load_config)
         self.assertIs(compatibility_settings.read_env_file, settings.read_env_file)

@@ -35,7 +35,7 @@ interface DisplayCell { cell: PmCell; colSpan: number; rowSpan: number; }
 /** Preserve literal codes/dates inside Persian text without letting bidi reverse their groups. */
 export function PmSourceText({ text }: { text: string }): ReactNode {
  const parts: ReactNode[] = []; let start = 0;
- for (const match of text.matchAll(/[0-9۰-۹٠-٩]+(?:[ \t]*[-/][ \t]*[0-9۰-۹٠-٩]+)+/g)) {
+ for (const match of text.matchAll(/°[CF]|[0-9۰-۹٠-٩]+(?:[ \t]*[-/][ \t]*[0-9۰-۹٠-٩]+)+/g)) {
   const index = match.index!;
   if (index > start) parts.push(text.slice(start, index));
   parts.push(<bdi key={index} dir="ltr">{match[0]}</bdi>); start = index + match[0].length;
@@ -73,8 +73,38 @@ export function pmDisplayRows(table: PmTable): DisplayCell[][] {
   return [{ cell, colSpan: cell.colSpan || 1, rowSpan }];
  }));
 }
-export function SheetTables({ sheet, renderCell }: { sheet: PmSheet; renderCell: (cell: PmCell) => ReactNode }) {
- const tableView = (table: PmTable, index: number, blockId?: string) => <section className="pm-table-section" key={blockId || table.id} data-source-block-id={blockId}><h4>جدول {num(index + 1, 0)} برگه</h4><div className="pm-table-scroll" tabIndex={0} aria-label={'جدول ' + num(index + 1, 0) + ' برگه؛ قابل پیمایش'}><table className="pm-source-table" dir={table.direction || 'ltr'}><tbody>{pmDisplayRows(table).map((row, rowIndex) => <tr key={table.rows[rowIndex].id}>{row.map(({ cell, colSpan, rowSpan }) => <td key={cell.id} dir="rtl" data-cell-id={cell.id} colSpan={colSpan} rowSpan={rowSpan} className={cell.activity ? 'pm-activity-cell' : undefined}>{renderCell(cell)}</td>)}</tr>)}</tbody></table></div></section>;
+export function SheetTables({ sheet, renderCell, inspection = false }: { sheet: PmSheet; inspection?: boolean; renderCell: (cell: PmCell) => ReactNode }) {
+ const tableView = (table: PmTable, index: number, blockId?: string) => {
+  const rows = pmDisplayRows(table);
+  // Only fold regular checklists. Preserve merged cells and document order.
+  const headings = rows[0] || [];
+  const labelled = headings.length > 0 && headings.every(({cell}) => !cell.editable && !cell.activity)
+   && headings.some(({cell}) => /فعالیت|شرح کار|نتیجه|ردیف|مورد بازدید/.test(cell.text));
+  const firstActivity = labelled ? 1 : 0;
+  const stack = inspection && rows.length > firstActivity &&
+   rows.every(row => row.length === headings.length && row.every(entry => entry.colSpan === 1 && entry.rowSpan === 1)) &&
+   rows.slice(firstActivity).every(row => row.some(({cell}) => cell.activity) && row.some(({cell}) => cell.editable));
+  const title = inspection && rows.some(row => row.some(({cell}) => cell.editable)) ? 'فعالیت‌های بازدید' : 'جدول برگه';
+  const numberedTitle = sheet.tables.length > 1 ? title + ' ' + num(index + 1, 0) : title;
+  return <section className="pm-table-section" key={blockId || table.id} data-source-block-id={blockId} data-pm-stack={stack || undefined}>
+   <h4>{inspection ? numberedTitle : 'جدول ' + num(index + 1, 0) + ' برگه'}</h4>
+   <div className="pm-table-scroll" tabIndex={0} aria-label={numberedTitle}>
+    <table className="pm-source-table" dir={table.direction || 'ltr'}><tbody>
+     {rows.map((row, rowIndex) => <tr key={table.rows[rowIndex].id} data-heading={labelled && rowIndex === 0 || undefined}>
+      {row.map(({ cell, colSpan, rowSpan }, column) => {
+       const header = stack && labelled ? headings[column].cell : undefined;
+       const label = header && rowIndex > 0 ? (legacyResultHeading(header) ? 'نتیجهٔ بازدید' : header.text.trim())
+         : stack && cell.editable ? 'نتیجهٔ بازدید' : undefined;
+       const serial = label && /^(ردیف|شماره)$/.test(label);
+       const kind = cell.activity ? 'pm-activity-cell' : cell.editable ? 'pm-value-cell' : serial ? 'pm-serial' : undefined;
+       return <td key={cell.id} dir="rtl" data-cell-id={cell.id} colSpan={colSpan} rowSpan={rowSpan}
+        data-pm-label={label || undefined} className={kind}>{renderCell(cell)}</td>;
+      })}
+     </tr>)}
+    </tbody></table>
+   </div>
+  </section>;
+ };
  return <div className="pm-source-document" dir="rtl">{sheet.bodyBlocks?.length ? sheet.bodyBlocks.map(block => {
   if (block.type === 'paragraph') return block.text ? <p key={block.id} className="pm-source-paragraph" data-source-block-id={block.id} dir={block.textDirection || 'auto'} style={{ textAlign: block.alignment === 'both' || block.alignment === 'justify' ? 'justify' : block.alignment }}><PmSourceText text={block.text}/></p> : null;
   const index = sheet.tables.findIndex(table => table.id === block.tableId);
@@ -110,11 +140,14 @@ export function PmSheetView({ sheet, results, onResults, preserveOriginalHeading
   const label = cell.sourceRef?.row
    ? 'نتیجهٔ بازدید ردیف ' + num(cell.sourceRef.row, 0) + ' ستون ' + num(cell.sourceRef.column ?? cell.sourceRef.cell ?? 1, 0)
    : 'نتیجهٔ بازدید ' + num(resultNumbers.get(cell.id) || 1, 0);
-  return <textarea className="pm-result-input" dir="auto" inputMode="text" rows={2} aria-label={label}
+  return <div className="pm-result-entry" data-complete={String(!!value.trim())}>
+   <textarea className="pm-result-input" dir="auto" inputMode="text" rows={2} aria-label={label}
    placeholder="نتیجه را بنویسید" value={value} maxLength={2000}
-   onChange={event => onResults({ ...results, [cell.id]: event.target.value })}/>;
+   onChange={event => onResults({ ...results, [cell.id]: event.target.value })}/>
+   {value.trim() && <span className="pm-complete-mark" aria-hidden="true"><Icon name="check" size={14}/></span>}
+  </div>;
  }
- return <div className="pm-detail pm-paper"><SheetTables sheet={sheet} renderCell={renderCell}/></div>;
+ return <div className="pm-detail pm-paper"><SheetTables sheet={sheet} renderCell={renderCell} inspection={!!onResults}/></div>;
 }
 
 const monthNames = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];

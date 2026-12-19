@@ -68,7 +68,7 @@ git status --short
 python -B tools/verify_source.py
 ```
 
-The source verifier must exit zero with `successful: true` and `handoffRevision: 5`. During development, expected edited-file checksums must be reconciled by the release packaging process before final verification; do not bypass a mismatch or claim an unchanged delivery.
+The source verifier must exit zero with `successful: true` and `handoffRevision: 6`. During development, expected edited-file checksums must be reconciled by the release packaging process before final verification; do not bypass a mismatch or claim an unchanged delivery.
 
 Install the runtime pins and additional test dependencies in the dedicated environment, from the project root:
 

@@ -4,17 +4,30 @@
 
 This is the single update procedure for the reported Linux installation. An authorized operator runs these commands on that host. Examples preserve the working paths and use a separate release folder at `~/Desktop/PAK-Project`. Local tests and a GitHub commit do not establish that the company installation has been updated.
 
+## Existing rc13 installation
+
+Use this route if the current database already has **core 13**. The update replaces application code and the web build. It requires no schema migration, data import or password change. The source folder does not contain your data. A local rehearsal with synthetic records cannot establish the state of your server.
+
+1. [Verify the release](#1-verify-the-exact-release-before-changing-the-installation) and [check the existing installation](#2-preserve-private-files-and-identify-what-is-running). Keep the old code, UI, environment file, PM originals and backup directory intact.
+2. [Stop writers and verify the backup](#3-stop-writers-back-up-and-prove-the-backup-restores). Leave the database running. Keep users out until the comparison is complete.
+3. [Confirm the core and record a baseline](#4-upgrade-only-the-inspected-core-schema). For core 13, skip all migration SQL.
+4. [Switch the complete backend](#5-switch-one-complete-backend-and-check-its-configuration). Keep automatic backups and scheduling paused in the validation process only.
+5. [Start and compare](#6-start-manually-check-health-then-publish-the-matching-ui). Compare the database before login, edits or re-enabling workers. Publish the matching UI only after the comparison passes.
+6. [Confirm normal operation](#7-accept-the-workflows-and-record-what-was-actually-checked) and restore the original worker settings. [Rollback guidance](#if-a-gate-fails) covers failed checks.
+
+The commands assume the previously reported Linux paths, `FanipakDB`, `pak_maintenance` and an existing runtime role. Check the actual environment first. Never run these instructions in Windows PowerShell or on a workstation pointing to production. Keep one Bash terminal for steps 1–5. Use a second terminal for Uvicorn in steps 6 and 7. Run blocks in order and stop on any unexpected output.
+
 ## Update the working installation
 
-Release **2.0.0-rc.13, delivery revision 5** uses API **8**, core schema **13** and optional OEE **1**. Apply only the owner-run migrations required by the inspected schema. Deploy the backend and supplied frontend build from the same archive. Reuse the working database, private configuration, database roles and any installed OEE v1 module.
+Release **2.0.0-rc.13, delivery revision 6** uses API **8**, core schema **13** and optional OEE **1**. Apply only the owner-run migrations required by the inspected schema. Deploy the backend and supplied frontend build from the same archive. Reuse the working database, private configuration, database roles and any installed OEE v1 module.
 
 An installation already on core 12 runs only [12 to 13](../backend/schema/README.md#core-12-to-13) in gate 4.
 
 ### Updating from rc13 revision 3
 
-Use the [seven steps below](#1-verify-the-exact-release-before-changing-the-installation). With a verified core **13**, skip all migration SQL in step 4. No new Python packages, Node installation, database resets, reimport of PM forms or OEE activation are required for this PM update. Keep the existing scheduler setting for normal operation. An existing OEE v1 installation stays in place.
+Use the [seven steps below](#1-verify-the-exact-release-before-changing-the-installation). With a verified core **13**, skip all migration SQL in step 4. No new Python packages, Node installation, database resets, reimport of PM forms or OEE activation are required for this update. Keep the existing scheduler setting for normal operation. An existing OEE v1 installation stays in place.
 
-Before switching the active folders, you can inspect the existing database from the extracted revision 5 source. This command works with the private configuration used by the running installation. It only reads data.
+Before switching the active folders, you can inspect the existing database from the extracted revision 6 source. This command works with the private configuration used by the running installation. It only reads data.
 
 ```bash
 cd "$HOME/Desktop/PAK-Project/backend" &&
@@ -23,7 +36,7 @@ PAK_ENV_FILE="$HOME/Desktop/PAK-data/backend.env" "$HOME/Desktop/venv/bin/python
 
 Record the active, ready, blocked and issued counts. The first list gives the blocking reasons for each form. The second list identifies day intervals whose current execution rule differs from the original form. Some of these differences may be intentional. Run the same command after the switch, before re-enabling issuance. Compare counts while writers are paused. Keep this output private.
 
-After the switch, confirm the `pm-year-weeks-v1` and `pm-exact-days-v1` capabilities and revision **5**. Follow [PM scheduling](../docs/features.md#schedule-a-pm-form) to review specific plans. An older backend cannot interpret day rules or per-year week edits. Before saving new rules, rollback can use the previous matched source/UI on unchanged schema 13. After saving them, pause issuance and review the changed rules on revision 5 before considering any older code. Preserve new operational records.
+After the switch, confirm the `pm-year-weeks-v1` and `pm-exact-days-v1` capabilities and revision **6**. Follow [PM scheduling](../docs/features.md#schedule-a-pm-form) to review specific plans. An older backend cannot interpret day rules or per-year week edits. Before saving new rules, rollback can use the previous matched source/UI on unchanged schema 13. After saving them, pause issuance and review the changed rules on revision 6 before considering any older code. Preserve new operational records.
 
 ### Verify supervisor delivery after acceptance
 
@@ -62,9 +75,20 @@ Complete the seven gates below in order. A failed gate means **STOP**: keep the 
 
 ### 1. Verify the exact release before changing the installation
 
-For a packaged release, verify the supplied ZIP SHA-256 and extract its single `PAK-Project` directory into a fresh staging location. For a published Git release, record the **full 40-character Git commit SHA** agreed for this delivery and obtain that checkout. The previous revision 3 commit does not contain these changes. Keep the active backend available for the staged switch in gate 5.
+Use one source, either the supplied ZIP or a verified release commit. For a published Git release, record the **full 40-character Git commit SHA** agreed for this delivery and obtain that checkout. Earlier revisions do not contain the new checks. Keep the active backend available for the staged switch in gate 5.
 
-For a Git checkout, inspect its identity and local changes:
+For this ZIP, place `PAK-rc13-R6.zip` and `SHA256SUMS.txt` together in a fresh directory. Compare the digest against the one communicated separately for this delivery. In that directory, run the following block. It requires a vacant staging path and leaves the running backend untouched.
+
+```bash
+sha256sum -c SHA256SUMS.txt &&
+test ! -e "$HOME/Desktop/PAK-Project" &&
+python3 -m zipfile -e PAK-rc13-R6.zip "$HOME/Desktop" &&
+test -f "$HOME/Desktop/PAK-Project/RELEASE.json"
+```
+
+If the staging path already exists, preserve the old folder and choose a different empty staging path consistently throughout the instructions. For this ZIP skip the Git commands below and go directly to the source verification command.
+
+For a Git checkout, inspect its identity and local changes.
 
 ```sh
 cd "$HOME/Desktop/PAK-Project"
@@ -82,7 +106,7 @@ cd "$HOME/Desktop/PAK-Project"
 python3 -B tools/verify_source.py
 ```
 
-Expect exit code zero and JSON with `successful: true`, `applicationVersion: 2.0.0-rc.13` and `handoffRevision: 5`. This checks the matching frontend build as part of the delivery. **STOP** on a missing file, checksum mismatch, wrong revision or unreviewed local change; obtain a fresh complete copy of the agreed commit.
+Expect exit code zero and JSON with `successful: true`, `applicationVersion: 2.0.0-rc.13` and `handoffRevision: 6`. This checks the matching frontend build as part of the delivery. **STOP** on a missing file, checksum mismatch, wrong revision or unreviewed local change; obtain a fresh complete copy of the agreed commit.
 
 ### 2. Preserve private files and identify what is running
 
@@ -121,6 +145,35 @@ With writers still stopped, the schema owner follows the [versioned migration st
 
 Expect each required script to exit zero. Repeat the [preservation inspection](../backend/schema/README.md#4-verify-preservation-before-restarting): existing business counts, accounts/password fingerprint and installed OEE marker must remain consistent. **STOP** after any error; inspect the actual marker before retrying. Do not create a marker, initialize a replacement database or activate OEE to bypass a core error.
 
+#### Capture the comparison reference
+
+Once core 13 is verified, keep writes paused. On an earlier core, use the preservation checks for the migration first. This tool compares **two core-13 states**. It cannot validate a cross-schema conversion.
+
+From the staged backend in your first terminal, run the preflight with the same private configuration as the working installation.
+
+```bash
+cd "$HOME/Desktop/PAK-Project/backend" &&
+source "$HOME/Desktop/venv/bin/activate" &&
+export PAK_ENV_FILE="$HOME/Desktop/PAK-data/backend.env" &&
+python -B tools/check_installation.py --config
+```
+
+```bash
+python -B tools/check_database.py
+```
+
+Confirm the intended database name, host, user and **one marker 13**. Full core verification must pass. The diagnostic may exit 2 with `oee-missing` if OEE was never installed. Proceed only if this matches the prior installation. Stop on a missing previously installed module, partial installation or incorrect permissions. Do not initialize a database or rerun seed files.
+
+```bash
+umask 077
+PAK_CHECK_DIR=$(mktemp -d "$HOME/Desktop/PAK-data/backups/rc13-r6.XXXXXXXX") &&
+PAK_REFERENCE="$PAK_CHECK_DIR/before.json" &&
+printf 'Keep this path for step 6 %s\n' "$PAK_REFERENCE" &&
+python -B tools/check_continuity.py --record "$PAK_REFERENCE"
+```
+
+Expect 33 tables for the core, or 37 with OEE v1. The check reads all rows, including account verifiers, sessions, PM records and consumption history, in one read-only transaction. The private file contains format and core versions, table names, counts and table digests. The check stops if row security filters the runtime account. Resolve the cause without granting administrative privileges. The check can take time on a large installation. Never commit this file or substitute it for the backup. A new reference must never overwrite a failed comparison.
+
 ### 5. Switch one complete backend and check its configuration
 
 After the previous gates pass, stage a complete backend copy before switching the active folder. Use the same Linux terminal for both blocks.
@@ -137,11 +190,13 @@ test ! -e "$PAK_NEW_BACKEND" && test ! -e "$PAK_OLD_BACKEND" &&
 Continue only if that check succeeds:
 
 ```sh
-mv "$HOME/Desktop/backend" "$PAK_OLD_BACKEND" &&
-  mv "$PAK_NEW_BACKEND" "$HOME/Desktop/backend"
+test -f "$HOME/Desktop/backend/app/main.py" &&
+  test ! -e "$PAK_OLD_BACKEND" &&
+  mv -T "$HOME/Desktop/backend" "$PAK_OLD_BACKEND" &&
+  mv -T "$PAK_NEW_BACKEND" "$HOME/Desktop/backend"
 ```
 
-The old source is preserved. Keep the private runtime directory outside both source folders. Activate the existing environment, select the preserved configuration, install this release's pinned dependencies if needed, then run the [local preflight](../backend/README.md#3-run-the-local-preflight):
+The old source is preserved. Keep the private runtime directory outside both source folders. Activate the existing environment, select the preserved configuration, check this release's pinned dependencies, then run the [local preflight](../backend/README.md#3-run-the-local-preflight):
 
 ```sh
 source "$HOME/Desktop/venv/bin/activate"
@@ -149,7 +204,6 @@ cd "$HOME/Desktop/backend"
 export PAK_ENV_FILE="$HOME/Desktop/PAK-data/backend.env"
 export PAK_SCHEDULING_ENABLED=false
 export PAK_AUTOMATIC_BACKUP_ENABLED=false
-python -m pip install -r requirements.txt
 python -m pip check
 python -B tools/check_installation.py --config
 ```
@@ -158,31 +212,66 @@ Use the actual preserved paths when they differ. The two temporary process overr
 
 ### 6. Start manually, check health, then publish the matching UI
 
-From that same terminal, start the intended backend in the foreground:
+In a second Bash terminal, use the same private configuration file and virtual environment. Leave the normal service on **5187 stopped**. Use **5188** only if it is free and no proxy or other client points to it. Otherwise choose a free loopback port and adjust the probes as well. This prevents background requests from changing sessions during comparison.
 
-```sh
+```bash
+cd "$HOME/Desktop/backend" &&
+source "$HOME/Desktop/venv/bin/activate" &&
+export PAK_ENV_FILE="$HOME/Desktop/PAK-data/backend.env" &&
+export PAK_SCHEDULING_ENABLED=false PAK_AUTOMATIC_BACKUP_ENABLED=false &&
+python -B tools/check_installation.py --config &&
+python -B tools/check_database.py
+```
+
+Check the configuration path, host, port, database name, login, markers and any environment overrides against step 4. Both worker flags must read **disabled**. Resolve unexpected overrides before proceeding. The same previously confirmed absent OEE module can still return exit 2. Every other error is a stop condition.
+
+Start one foreground validation process in this second terminal.
+
+```bash
+python -m uvicorn app.main:app --host 127.0.0.1 --port 5188 --workers 1 --no-proxy-headers
+```
+
+#### Verify the same data after startup
+
+Wait for `Application startup complete`. From the first terminal, check the private validation port using the configured public host and scheme. Substitute the approved origin if it differs.
+
+```bash
+for endpoint in health ready; do
+  curl -fsS --max-time 12 \
+    -H 'Host: 192.168.12.92' \
+    -H 'X-Forwarded-Proto: http' \
+    -H 'X-Forwarded-For: 127.0.0.1' \
+    "http://127.0.0.1:5188/api/$endpoint" || break
+  printf '\n'
+done
+```
+
+Expect **both** HTTP 200 responses. Health must identify `version: 2.0.0rc13`, `packageRevision: 6`, `apiVersion: 8`, `schemaVersion: 13` and capabilities `pm-year-weeks-v1`, `pm-exact-days-v1`, `personnel-activity-drilldown` and `pm-routing-review`. Readiness must return `{"status":"ready"}`. A 503 means the instance cannot currently verify its core database. Check connectivity, permissions, timeouts and the core marker before continuing.
+
+Use the reference created in step 4. A login can already change sessions and audit history.
+
+```bash
+cd "$HOME/Desktop/backend" &&
+test -f "$PAK_REFERENCE" &&
+python -B tools/check_continuity.py --compare "$PAK_REFERENCE"
+```
+
+Require exit 0 and matching counts and digests for every table. Exit 2 lists differences, including changes within the same row count. Exit 1 indicates an incomplete check. On either result keep users out, preserve the reference and investigate. If the variable was lost, select the exact previously recorded path, without recreating it.
+
+After a match, stop the test process in the second terminal with Ctrl+C. In the first terminal [publish the matching UI](#publish-a-changed-frontend). Keep normal access restricted to the operator until acceptance. In the second terminal, keep both temporary overrides and start the same code on the existing Nginx upstream port.
+
+```bash
 python -m uvicorn app.main:app --host 127.0.0.1 --port 5187 --workers 1 --no-proxy-headers
 ```
 
-Expect `Application startup complete`. In another terminal, probe the backend using the configured HTTP public origin and the forwarding metadata required by this release's proxy adapter:
+Check the existing proxy from the first terminal.
 
-```sh
-curl --fail --show-error \
-  -H 'Host: 192.168.12.92' \
-  -H 'X-Forwarded-Proto: http' \
-  -H 'X-Forwarded-For: 127.0.0.1' \
-  http://127.0.0.1:5187/api/health
+```bash
+curl -fsS --max-time 12 http://192.168.12.92/api/health &&
+curl -fsS --max-time 12 http://192.168.12.92/api/ready
 ```
 
-If the existing public origin uses HTTPS or another host, use that configured host and scheme in this diagnostic. Expect HTTP 200 JSON with `version: 2.0.0rc13`, `packageRevision: 5`, `apiVersion: 8`, `schemaVersion: 13`, and capabilities `pm-year-weeks-v1`, `pm-exact-days-v1`, `personnel-activity-drilldown` and `pm-routing-review`.
-
-After this passes, back up the existing UI and [publish this same release's supplied `frontend/dist/`](#publish-a-changed-frontend). Reuse the working proxy. From a client computer, check its public route:
-
-```sh
-curl --fail --show-error http://192.168.12.92/api/health
-```
-
-Expect the same health contract through the public route and the matching rc13 frontend after reloading. **STOP** on startup failure, non-JSON health, an unexpected contract or a mismatched UI. Keep normal users and other writers out until acceptance. For a detached process, first stop the foreground process, then use the [single detached-run procedure](../backend/README.md#5-run-detached-and-inspect-logs).
+Expect the same contract and matching UI after reload. Stop on non-JSON responses, a different revision or any failed check.
 
 ### 7. Accept the workflows and record what was actually checked
 
@@ -202,16 +291,52 @@ First rehearse writes using generated data in a separate test installation. On t
 
 OEE activation is a **separate** [owner-run procedure](../backend/oee/README.md). A working version-1 module needs no reinstall. If it is absent, report OEE as unavailable until its own backup, activation and role checks pass; changing a setting or passing core health does not prove OEE is active. Do not claim actual PM reassignment, company-server OEE activation or production acceptance from local tests.
 
-Record the delivered checksum or full commit SHA, version/revision, backup paths, before/after core/OEE markers, health results, tested roles/workflows and remaining failures or untested items. After acceptance, stop the validation process. In the same selected environment, remove only these temporary overrides so the preserved private file supplies its approved values:
+Record the delivered checksum or full commit SHA, version/revision, backup paths, before/after core/OEE markers, health results, tested roles/workflows and remaining failures or untested items. After acceptance, stop the foreground process in the second terminal with Ctrl+C. Remove the two temporary worker overrides in both terminals. In the second terminal, confirm the normal settings before starting the service.
 
-```sh
+```bash
 unset PAK_SCHEDULING_ENABLED PAK_AUTOMATIC_BACKUP_ENABLED
-python -B tools/check_installation.py --config
+python -B tools/check_installation.py --config &&
+python -B tools/check_database.py
 ```
 
-Confirm the intended scheduling and backup settings, then restart exactly one backend using the foreground command in gate 6 or the linked detached-run procedure. Repeat both health checks before releasing normal users and other writers. If this installation intentionally obtains these settings from process variables instead of the private file, restore the previously recorded approved values explicitly before restarting.
+Verify the printed worker flags against the approved original settings. If they previously came from the environment, restore those specific overrides and recheck. Confirm the same connection and OEE status. If the checks pass, start **one** normal process here or use the [detached procedure](../backend/README.md#5-run-detached-and-inspect-logs).
+
+```bash
+python -m uvicorn app.main:app --host 127.0.0.1 --port 5187 --workers 1 --no-proxy-headers
+```
+
+Repeat both public probes from step 6 before releasing normal users and other writers. The scheduling flag can start catch-up work. Enable it only when the plans are approved.
 
 ## If a gate fails
+
+For a core 13 code switch with no migration, stop any running test process with Ctrl+C in the second terminal. Leave writers paused. In the first terminal, verify the recorded old folder and preserve the failed release separately. If the second move in step 5 failed, restore the original folder into the vacant path instead of moving a missing directory. The following block assumes the new backend is already in place and the older folder is intact.
+
+```bash
+cd "$HOME/Desktop" &&
+test -n "$PAK_UPDATE_STAMP" &&
+test "$PAK_OLD_BACKEND" = "$HOME/Desktop/backend-before-$PAK_UPDATE_STAMP" &&
+test -f "$PAK_OLD_BACKEND/app/main.py" &&
+test -f backend/app/main.py &&
+test ! -e "backend-failed-$PAK_UPDATE_STAMP" &&
+mv -T backend "backend-failed-$PAK_UPDATE_STAMP" &&
+mv -T "$PAK_OLD_BACKEND" backend
+```
+
+If the UI was published, restore the preserved UI from the first terminal as well. This command assumes the regular UI directory layout from this guide.
+
+```bash
+cd "$HOME/Desktop" &&
+test -n "$PAK_UPDATE_STAMP" &&
+test -n "$PAK_OLD_UI" &&
+test "$(dirname "$PAK_OLD_UI")" = "$HOME/Desktop" &&
+[[ "$(basename "$PAK_OLD_UI")" =~ ^UI-before-[0-9]{8}-[0-9]{6}$ ]] &&
+test -f "$PAK_OLD_UI/index.html" &&
+test ! -e "UI-failed-$PAK_UPDATE_STAMP" &&
+mv -T UI "UI-failed-$PAK_UPDATE_STAMP" &&
+mv -T "$PAK_OLD_UI" UI
+```
+
+Remove temporary worker overrides in the shell that will restart the old service. Keep the same database, virtual environment and private files. Restart the old worker with the original settings only when any mismatch has been investigated. Confirm the previous revision on health. For R5 there is no readiness route. You can compare the same reference using the staged R6 tool while the earlier backend is paused and no writes have occurred. Retain the failed source and all backup material for investigation.
 
 Keep the error, current data, old source/UI and verified backup. Use the decision below before retrying:
 
@@ -279,7 +404,11 @@ Do not start a second Nginx instance.
 The release includes a matching prebuilt UI. Publish it after backend health and schema checks pass. If editing the frontend, first rebuild and verify it using the [frontend guide](../frontend/README.md). Back up the existing UI, then copy the built contents:
 
 ```sh
-cp -a "$HOME/Desktop/UI" "$HOME/Desktop/UI-before-$(date +%Y%m%d-%H%M%S)"
+PAK_OLD_UI="$HOME/Desktop/UI-before-$(date +%Y%m%d-%H%M%S)"
+test -f "$HOME/Desktop/UI/index.html" &&
+test ! -e "$PAK_OLD_UI" &&
+cp -a "$HOME/Desktop/UI" "$PAK_OLD_UI" &&
+printf 'Preserved UI at %s\n' "$PAK_OLD_UI" &&
 cp -a "$HOME/Desktop/PAK-Project/frontend/dist/." "$HOME/Desktop/UI/"
 ```
 

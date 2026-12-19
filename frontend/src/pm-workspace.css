@@ -83,3 +83,66 @@ body.pak-enterprise .management-shell .pm-chief-editor .pm-edit-dates .pm-calend
 .pm-week-mode{display:flex;align-items:center;padding:3px;gap:3px;background:rgba(95,143,184,.12);border-radius:8px}
 .pm-week-mode button{font:inherit;font-size:12px;cursor:pointer;background:transparent;color:inherit;padding:6px 12px;border:0;border-radius:6px}
 .pm-week-mode button[aria-pressed=true]{color:white;background:#23608b}
+
+/* Setup summary and PM catalogue */
+body.pak-enterprise .management-shell .pm-library.pm-workspace { gap: 14px; }
+body.pak-enterprise .management-shell .pm-workspace .page-header { margin: 0; align-items: center; }
+body.pak-enterprise .management-shell .pm-workspace .page-header h1 { font-size: 23px; font-weight: 600; }
+body.pak-enterprise .pm-workspace .page-help { margin-top: 2px; }
+body.pak-enterprise .management-shell .pm-workspace .pm-setup-banner {
+ display: grid; grid-template-columns: minmax(0,1fr); align-items: center; min-width: 0; margin: 0; gap: 10px;
+ background: #fff; padding: 14px 18px; border: 1px solid var(--pak-line); border-radius: 13px; box-shadow: var(--pak-shadow);
+}
+.pm-setup-overview { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px 24px; }
+body.pak-enterprise .management-shell .pm-setup-overview h3 { margin: 0; display: flex; gap: 9px; align-items: center; font-size: 16px; font-weight: 600; }
+.pm-setup-overview h3 svg { color: #155da8; }
+.pm-setup-overview .button.primary { grid-column: 2; grid-row: 1/3; }
+.pm-setup-overview .button svg { transform: rotate(180deg); }
+.pm-setup-counts { margin: 0; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; min-width: 0; }
+.pm-setup-counts > div { display: flex; flex-direction: column-reverse; gap: 4px; padding: 4px 12px; }
+.pm-setup-counts > div:first-child { padding-inline-start: 0; }
+.pm-setup-counts > div + div { border-inline-start: 1px solid var(--pak-line); }
+.pm-setup-counts dt { font-size: 13px; color: #3e5770; }
+.pm-setup-counts dd { font-size: 22px; color: #144b81; font-weight: 600; line-height: 1.3; margin: 0; }
+.pm-setup-counts > div:first-child dd { color: #08715b; }
+.pm-setup-counts .attention dd { color: #934007; }
+body.pak-enterprise .management-shell .pm-setup-banner .pm-message.warning {
+ display: flex; align-items: center; gap: 10px; margin: 0; padding: 7px 12px; background: #fffaef;
+}
+body.pak-enterprise .management-shell .pm-setup-banner .pm-message.warning p { margin: 0; color: #723b0b; flex: 1; }
+.pm-setup-banner .pm-message > button { margin-inline-start: auto; }
+body.pak-enterprise .management-shell .pm-workspace .pm-panel { border-radius: 13px; box-shadow: var(--pak-shadow); }
+body.pak-enterprise .management-shell .pm-forms-intro { padding-top: 15px; padding-bottom: 4px; }
+body.pak-enterprise .management-shell .pm-forms-intro h2 { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
+body.pak-enterprise .management-shell .pm-forms-filters label > span { font-weight: 500; }
+body.pak-enterprise .pm-forms .pm-family-shortcuts button { font-size: 13px; color: #284564; font-weight: 500; }
+body.pak-enterprise .pm-forms .pm-family-shortcuts button[aria-pressed=true] { color: #fff; background: #164d86; border-color: #164d86; }
+body.pak-enterprise .management-shell .pm-forms .pm-forms-count { font-size: 13px; color: #334e6b; }
+body.pak-enterprise .management-shell .pm-forms .pm-forms-count :is(b,strong) { font-weight: 600; color: #15538b; }
+body.pak-enterprise .management-shell .pm-hall-group { border-color: #d3dfeb; border-radius: 11px; }
+body.pak-enterprise .management-shell .pm-hall-group > header { background: #e8f1fc; color: #194879; font-size: 15px; }
+body.pak-enterprise .management-shell .pm-hall-group .pm-period-group h4 { background: #f5f8fc; color: #1d436c; font-size: 14px; }
+body.pak-enterprise .management-shell .pm-hall-group .pm-form-column-head { font-size: 13px; font-weight: 500; color: #223f60; }
+body.pak-enterprise .management-shell .pm-hall-group .pm-form-card :is(b,strong,p,small,.pm-form-code,.pm-form-device,.pm-form-period,.pm-form-owner) { color: #2a4664; font-size: 13px; }
+body.pak-enterprise .management-shell .pm-hall-group .pm-form-card .pm-specialty { background: #e8f1fc; color: #174e85; font-size: 12px; }
+body.pak-enterprise .management-shell .pm-hall-group .pm-form-card .pm-specialty.mechanical { background: #e3f4ee; color: #145847; }
+body.pak-enterprise .management-shell .pm-hall-group .pm-form-card .pm-specialty.electrical { background: #fff2dd; color: #814411; }
+@media (max-width:1000px) {
+ .pm-setup-overview { grid-template-columns: minmax(0,1fr) auto; gap: 10px; }
+ .pm-setup-overview .button.primary { grid-row: 1; }
+ .pm-setup-counts { grid-column: 1/-1; }
+}
+@media (max-width:600px) {
+ .pm-setup-overview { display: flex; flex-wrap: wrap; }
+ body.pak-enterprise .management-shell .pm-workspace .pm-setup-banner { padding: 13px; }
+ .pm-setup-counts { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px 4px; width: 100%; }
+ .pm-setup-counts > div { padding: 3px 6px; }
+ .pm-setup-counts > div:nth-child(4) { border: 0; padding-inline-start: 0; }
+ .pm-setup-counts dd { font-size: 19px; }
+ .pm-setup-counts dt { font-size: 12px; }
+ .pm-setup-overview .button.primary { width: 100%; }
+ .pm-setup-banner .pm-message { flex-wrap: wrap; }
+ .pm-setup-banner .pm-message > p { min-width: 70%; }
+ body.pak-enterprise .management-shell .pm-workspace .page-header { flex-direction: row; flex-wrap: wrap; }
+ body.pak-enterprise .management-shell .pm-workspace .page-header h1 { font-size: 19px; }
+}

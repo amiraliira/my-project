@@ -10,6 +10,11 @@ from .common import ApiError, audit, dumps, loads, now, page_bounds, text
 from .permissions import CHIEFS
 
 
+# Shared by the scheduler, setup summary and pending-visit validation.
+# The responsible team may legitimately differ from the form's specialty.
+ELIGIBLE_PM_OWNER = "u.active=1 AND u.role='supervisor' AND trim(u.specialty)<>''"
+
+
 _UTILITIES_LABELS = ("تاسیسات", "تأسیسات", "تاسيسات", "تأسيسات", "utilities")
 
 

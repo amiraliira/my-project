@@ -13,7 +13,7 @@ import unittest
 
 from pak_maintenance.common import User
 from pak_maintenance.database import Database, DatabaseDependencyError, DatabaseConfigurationError, SchemaMismatchError
-from pak_maintenance.database import _REQUIRED_COLUMNS, _POSTGRESQL_GUARDS
+from pak_maintenance.database import _LOCATION_SCHEMA_COLUMNS, _POSTGRESQL_GUARDS
 from pak_maintenance.work_service import WorkService
 from pg_test_support import assert_database_constraints, fresh_database
 from test_database import ScriptedDriver, postgres_config
@@ -204,12 +204,18 @@ class PostgreSQLRolePolicyTests(unittest.TestCase):
             self.functions={"pak_round_even","pak_decimal","pak_participant_score","pak_decimal_sum"}
             self.constraints={"ck_order_parts_units","ck_movements_units"};self.unit_type="bigint";self.calls=[]
             self.correction_contract=True
-            self.privileges=[dict(table_name=name,can_select=True,can_insert=True,can_update=True,can_delete=True,can_truncate=False,can_trigger=False) for name in _REQUIRED_COLUMNS]
+            self.privileges=[dict(table_name=name,can_select=True,can_insert=True,can_update=True,can_delete=True,can_truncate=False,can_trigger=False) for name in _LOCATION_SCHEMA_COLUMNS]
         def query(self,sql,params=None):
             self.calls.append(sql)
-            if sql=="SELECT version FROM schema_version":return [{"version":12}]
+            if sql=="SELECT version FROM schema_version":return [{"version":13}]
+            if "table_name='maintenance_locations'" in sql:
+                return [dict(table_name=table, column_name=name,
+                             data_type="integer" if name in {"version", "active"} else "text")
+                        for table, names in (("maintenance_locations", ("name","scope","active","version")),
+                                             ("assets", ("active",)), ("orders", ("location_hall","location_line")))
+                        for name in names]
             if "information_schema.columns" in sql:
-                if "table_name=:table" in sql:return [{"column_name":name} for name in _REQUIRED_COLUMNS[params["table"]]]
+                if "table_name=:table" in sql:return [{"column_name":name} for name in _LOCATION_SCHEMA_COLUMNS[params["table"]]]
                 return [{"table_name":name,"data_type":self.unit_type} for name in ("order_parts","stock_movements","part_consumptions","part_consumption_totals")]
             if "FROM pg_trigger" in sql:return [{"name":name} for name in self.guards]
             if "FROM pg_constraint" in sql and "pg_get_constraintdef(oid) AS definition" in sql:
@@ -233,6 +239,8 @@ class PostgreSQLRolePolicyTests(unittest.TestCase):
         def scalar(self,sql,params=None):
             self.calls.append(sql)
             if "FROM pg_constraint" in sql and "supervisor-correction-snapshot" in sql:return int(self.correction_contract)
+            if "ck_assets_active_state" in sql:return 4
+            if "capture_order_location" in sql:return True
             if "has_schema_privilege" in sql:return self.schema_create
             if "pg_has_role" in sql:return int(self.owner)
             raise AssertionError("Unexpected metadata scalar query: "+sql)

@@ -125,7 +125,9 @@ test('technician observations use plain text and leave the source and measuremen
  assert.doesNotMatch(html,/نمره|type="number"|<select/);
  assert.match(html,/<textarea[^>]+inputMode="text"[^>]+placeholder="نتیجه را بنویسید"[^>]+>۰<\/textarea>/i);
  const table=nodes(view).find(n=>n.props?.renderCell);
- const editor=table.props.renderCell(sheet.tables[0].rows[1].cells[0]);
+ const entry=table.props.renderCell(sheet.tables[0].rows[1].cells[0]);
+ const editor=nodes(entry).find(node=>node.type==='textarea');
+ assert.ok(editor);
  assert.equal(editor.props.maxLength,2000);
  const value='فشار ۱۲ بار اندازه‌گیری شد.\nتعمیر انجام شد <script>';
  editor.props.onChange({target:{value}});
@@ -141,4 +143,35 @@ test('technician observations use plain text and leave the source and measuremen
  assert.doesNotMatch(archive,/<textarea|<script>/);
  const numeric=renderToStaticMarkup(PmSheetView({sheet,results:{observation:0}}));
  assert.match(numeric,/>0<\/span>/);
+});
+
+// Preserve source geometry. Only regular inspection grids can stack on phones.
+test('phone view labels results from the source grid and preserves editable result ids',async()=>{
+ const {PmSheetView}=await import(libraryUrl);
+ const h=require('react').createElement;
+ const sheet={tables:[{id:'checks',layoutVersion:1,direction:'rtl',rows:[
+  {id:'t',cells:[cell('cap','شرح فعالیت'),cell('label','نتیجهٔ بازدید از ۰ تا ۱۰')]},
+  {id:'one',cells:[cell('a','بررسی نشتی',{activity:true}),cell('v','',{editable:true})]},
+  {id:'two',cells:[cell('b','کنترل صدا',{activity:true}),cell('w','',{editable:true})]},
+ ]}]};
+ const html=renderToStaticMarkup(h(PmSheetView,{sheet,results:{v:'سالم',w:'   '},onResults:()=>{}}));
+ assert.match(html,/data-pm-stack="true"/);
+ assert.match(html,/data-pm-label="نتیجهٔ بازدید"/);
+ assert.doesNotMatch(html,/از ۰ تا ۱۰/);
+ assert.equal(html.match(/data-complete="true"/g)?.length,1);
+ assert.equal(html.match(/<textarea/g)?.length,2);
+ for(const id of ['a','b','v','w'])assert.ok(html.includes('data-cell-id="'+id+'"'));
+ const headerless = {tables:[{...sheet.tables[0],rows:sheet.tables[0].rows.slice(1)}]};
+ const compact=renderToStaticMarkup(h(PmSheetView,{sheet:headerless,results:{v:0},onResults:()=>{}}));
+ assert.match(compact,/data-pm-stack="true"/);
+ assert.doesNotMatch(compact,/data-heading="true"/);
+ assert.equal(compact.match(/data-pm-label="نتیجهٔ بازدید"/g)?.length,2);
+ assert.equal(compact.match(/data-complete="true"/g)?.length,1);
+ const archive=renderToStaticMarkup(h(PmSheetView,{sheet,results:{v:'سالم'},preserveOriginalHeadings:true}));
+ assert.match(archive,/از ۰ تا ۱۰/);
+ assert.doesNotMatch(archive,/data-pm-stack="true"|<textarea/);
+ sheet.tables[0].rows[1].cells[0].rowSpan=2;
+ const merged=renderToStaticMarkup(h(PmSheetView,{sheet,results:{},onResults:()=>{}}));
+ assert.match(merged,/rowSpan="2"/i);
+ assert.doesNotMatch(merged,/data-pm-stack="true"/);
 });

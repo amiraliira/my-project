@@ -5,6 +5,7 @@ import hashlib
 import uuid
 from .common import ApiError
 from .pm_hash_json import canonical_json
+from .pm_responsibility import ELIGIBLE_PM_OWNER
 from . import pm_calendar as cal,pm_schedule as schedule,pm_form_info as info
 from .pm_service import parse,dump,chief,declared_group_members,validate_date
 
@@ -16,15 +17,32 @@ class PmSetupService:
 
     def get(self,user,summary=False):
         if not user.active or user.role not in ("head","manager","planner","admin"):raise ApiError(403,"وضعیت راه‌اندازی برنامه برای این حساب در دسترس نیست.")
-        result=self.build(datetime.now(timezone.utc))
-        if summary:result.pop("items",None)
+        return self.build(datetime.now(timezone.utc), summary=summary)
+
+    def build(self, instant, *, summary=False):
+        result, _ = self._snapshot(instant, summary=summary)
         return result
 
-    def build(self,instant):
-        today=cal.tehran_date(instant);year,month,_=cal.to_persian(today)
+    def _snapshot(self, instant, *, summary=False, selected_ids=None):
+        """One consistent read. Keep internal replay keys out of both public responses."""
+        today = cal.tehran_date(instant)
+        year, month, _ = cal.to_persian(today)
+        items = []
+        activation = {}
+        counts = dict(total=0, active=0, ready=0, readyDueThisWeek=0, needsReview=0, supervisorBlocked=0)
         with self.db.transaction(write=False) as c:
-            supervisors=c.query("SELECT id,name,specialty FROM users WHERE active=1 AND role='supervisor'");items=[]
-            rows=c.query("SELECT p.*,f.title AS template_title,f.period AS template_period,f.mapping_status,f.body AS template_body FROM pm_weekly_plans p JOIN pm_templates f ON f.id=p.template_id WHERE f.mapping_status<>'retired' ORDER BY f.hall,f.title,p.id")
+            filters, params = "", {}
+            if selected_ids:
+                params = {f"id{i}": value for i, value in enumerate(sorted(selected_ids))}
+                filters = " AND p.id IN (" + ",".join(":" + key for key in params) + ")"
+            rows = c.query(
+                "SELECT p.*,f.title AS template_title,f.period AS template_period,f.mapping_status,"
+                "f.body AS template_body,u.name AS owner_name,u.code AS owner_code,"
+                "CASE WHEN " + ELIGIBLE_PM_OWNER + " THEN 1 ELSE 0 END AS eligible_owner "
+                "FROM pm_weekly_plans p JOIN pm_templates f ON f.id=p.template_id "
+                "LEFT JOIN users u ON u.id=p.supervisor_id WHERE f.mapping_status<>'retired'" +
+                filters + " ORDER BY f.hall,f.title,p.id", params,
+            )
             templates = [(row, parse(row["template_body"])) for row in rows]
             referenced = info.lookup_assets(c, [code for _, template in templates
                 for code in (declared_group_members(template) or info.member_codes(template))],
@@ -50,9 +68,13 @@ class PmSetupService:
                             reasons.append("تجهیزات گروهی در شناسنامه غیرفعال یا ناموجود است. " + "، ".join(missing_codes) if missing_codes else "فهرست تجهیزات گروهی خالی است.")
                         elif asset_id not in member_ids:
                             reasons.append("تجهیز مرجع باید عضو فهرست تجهیزات برگهٔ گروهی باشد.")
-                owner=row.get("supervisor_id");owner_name=None
-                if owner:owner_name=next((s["name"] for s in supervisors if s["id"]==owner and s["specialty"].strip()),None)
-                if not owner or not owner_name:reasons.append("سرپرست مسئول و تیم انجام باید صریح انتخاب شود.")
+                owner = row.get("supervisor_id")
+                eligible = bool(row["eligible_owner"])
+                blocked = active and confirmed and not eligible
+                if blocked:
+                    reasons.append("صدور متوقف است. رئیس باید یک سرپرست فعال با واحد مشخص انتخاب کند.")
+                elif not eligible:
+                    reasons.append("سرپرست مسئول و تیم انجام باید صریح انتخاب شود.")
                 try:
                     recurrence = schedule.normalize(plan.get("recurrence"), template)
                 except ApiError as error:
@@ -77,6 +99,23 @@ class PmSetupService:
                     invalid = len({(slot["month"], slot["week"]) for slot in slots}) != len(slots)
                 if invalid:reasons.append("نوبت‌های تقویم معتبر نیستند.")
                 open_starts=[]
+                ready = not reasons
+                counts["total"] += 1
+                counts["active"] += int(active)
+                counts["ready"] += int(ready and not active)
+                counts["needsReview"] += int(not ready)
+                counts["supervisorBlocked"] += int(blocked)
+                if selected_ids is not None:
+                    # edit_plan validates the version, team and equipment again under its write transaction.
+                    activation[row["id"]] = dict(
+                        version=row["version"], active=active, ready=ready, assetId=asset_id,
+                        supervisorId=owner, startDate=row["start_date"], slots=slots,
+                        recurrence=plan.get("recurrence"), setupRequestKey=plan.get("setupRequestKey"),
+                        setupPayloadHash=plan.get("setupPayloadHash"),
+                    )
+                    continue
+                if summary and (active or not ready):
+                    continue
                 if recurrence is not None and not invalid:
                     schedule_plan = dict(slots=slots, recurrence=recurrence)
                     for back in (0,1):
@@ -85,9 +124,33 @@ class PmSetupService:
                         for window in schedule.windows_for_month(schedule_plan,sy,sm):
                             if date.fromisoformat(row["start_date"]) <= window.start_date <= today < window.end_exclusive_date:
                                 open_starts.append(window.start_date.isoformat())
-                items.append(dict(planId=row["id"],templateId=row["template_id"],version=row["version"],title=row["template_title"],hall=row["hall"],specialty=row["specialty"],period=row["template_period"],periodInfo=info.period(template).json(),missingMemberCodes=missing_codes if not confirmed or declared_group_members(template) is not None else [],ready=not reasons,active=active,mappingConfirmed=confirmed,assetId=asset_id,supervisorId=owner,supervisorName=owner_name,slots=deepcopy(slots) if isinstance(slots, list) else [],recurrence=recurrence or dict(mode="annual-slots"),startDate=row["start_date"],dueThisWeek=len(open_starts),openVisitStarts=sorted(open_starts),blockedReasons=list(dict.fromkeys(reasons))))
-            occurrences=c.scalar("SELECT COUNT(*) FROM pm_weekly_occurrences")
-            return dict(today=today.isoformat(),currentWeekStart=(today-timedelta(days=(today.weekday()-5)%7)).isoformat(),defaultStartDate=today.isoformat(),workerEnabled=self._enabled(),summary=dict(total=len(items),active=sum(i["active"] for i in items),ready=sum(i["ready"] and not i["active"] for i in items),readyDueThisWeek=sum(i["dueThisWeek"] for i in items if i["ready"] and not i["active"]),needsReview=sum(not i["ready"] for i in items),issued=occurrences),items=items)
+                if ready and not active:
+                    counts["readyDueThisWeek"] += len(open_starts)
+                if not summary:
+                    items.append(dict(
+                        planId=row["id"], templateId=row["template_id"], version=row["version"],
+                        title=row["template_title"], hall=row["hall"], specialty=row["specialty"],
+                        period=row["template_period"], periodInfo=info.period(template).json(),
+                        missingMemberCodes=missing_codes if not confirmed or declared_group_members(template) is not None else [],
+                        ready=ready, active=active, mappingConfirmed=confirmed, assetId=asset_id,
+                        supervisorId=owner, supervisorName=row["owner_name"] if eligible else None,
+                        needsSupervisorTransfer=blocked,
+                        previousSupervisorName=row["owner_name"] if blocked else None,
+                        previousSupervisorCode=row["owner_code"] if blocked else None,
+                        slots=deepcopy(slots) if isinstance(slots, list) else [],
+                        recurrence=recurrence or dict(mode="annual-slots"), startDate=row["start_date"],
+                        dueThisWeek=len(open_starts), openVisitStarts=sorted(open_starts),
+                        blockedReasons=list(dict.fromkeys(reasons)),
+                    ))
+            if selected_ids is not None:
+                return None, activation
+            counts["issued"] = c.scalar("SELECT COUNT(*) FROM pm_weekly_occurrences")
+        result = dict(today=today.isoformat(), defaultStartDate=today.isoformat(),
+                      currentWeekStart=(today-timedelta(days=(today.weekday()-5)%7)).isoformat(),
+                      workerEnabled=self._enabled(), summary=counts)
+        if not summary:
+            result["items"] = items
+        return result, activation
 
     def activate(self,user,input,instant=None):
         if not chief(user):raise ApiError(403,"فعال‌سازی برنامه فقط با رئیس است.")
@@ -113,20 +176,24 @@ class PmSetupService:
             row=c.one("SELECT payload_hash,body FROM pm_setup_requests WHERE actor_id=:actor AND request_key=:key",dict(actor=user.id,key=request_key))
             if row["payload_hash"]!=hash:raise ApiError(409,"این شناسهٔ درخواست قبلاً با انتخاب دیگری استفاده شده است.")
             return parse(row["body"])["issueFromDate"]
-        floor=self.db.run_transaction(claim);snapshot=self.build(instant);candidates={p["planId"]:p for p in snapshot["items"]};results=[];activated=already=0
+        floor = self.db.run_transaction(claim)
+        _, candidates = self._snapshot(instant, selected_ids=ids)
+        results = []
+        activated = already = 0
         for selected_plan in selected:
             id=selected_plan["id"]
             try:
-                current=self.pm.plan(user,id)
+                current = candidates.get(id)
+                if current is None:
+                    raise ApiError(404, "برنامه پیدا نشد یا بایگانی شده است.")
                 if current.get("setupRequestKey")==request_key:
                     if current.get("setupPayloadHash")!=hash:raise ApiError(409,"این شناسهٔ درخواست قبلاً با انتخاب دیگری استفاده شده است.")
                     if current.get("active") is not True:raise ApiError(409,"برنامه پس از راه‌اندازی تغییر کرده است؛ دوباره بررسی کنید.")
                     already+=1;results.append(dict(id=id,status="already-applied"));continue
                 if current["version"]!=selected_plan["version"]:raise ApiError(409,"برنامه هم‌زمان تغییر کرده است؛ تازه‌سازی کنید.")
-                candidate=candidates.get(id)
-                if not candidate or candidate.get("ready") is not True:raise ApiError(409,"این برنامه به تعیین تکلیف برگه، تجهیز یا موعد نیاز دارد.")
+                if not current["ready"]:raise ApiError(409,"این برنامه به تعیین تکلیف برگه، تجهیز یا موعد نیاز دارد.")
                 if current["active"]:raise ApiError(409,"برنامه از قبل فعال است.")
-                payload=dict(version=current["version"],reason=reason,assetId=candidate["assetId"],supervisorId=candidate["supervisorId"],startDate=max(start.isoformat(),candidate["startDate"]),slots=current.get("slots",[]),recurrence=current.get("recurrence") or dict(mode="annual-slots"),active=True,mappingConfirmed=True,issueFromDate=max(floor,candidate["startDate"]),setupRequestKey=request_key,setupPayloadHash=hash)
+                payload=dict(version=current["version"],reason=reason,assetId=current["assetId"],supervisorId=current["supervisorId"],startDate=max(start.isoformat(),current["startDate"]),slots=current.get("slots",[]),recurrence=current.get("recurrence") or dict(mode="annual-slots"),active=True,mappingConfirmed=True,issueFromDate=max(floor,current["startDate"]),setupRequestKey=request_key,setupPayloadHash=hash)
                 self.pm.edit_plan(user,id,payload,instant);activated+=1;results.append(dict(id=id,status="activated"))
             except ApiError as ex:
                 raced=None
