@@ -75,7 +75,7 @@ for (const competing of [false, true]) test(competing
    }
    const reply = json => route.fulfill({json});
    switch (p) {
-    case '/api/health': return reply({status:'ok',version:'2.0.0rc13',packageRevision:6,apiVersion:8,databaseProvider:'postgresql',databaseVersionNum:180006,schemaVersion:13,capabilities,productionAccepted:true});
+    case '/api/health': return reply({status:'ok',version:'2.0.0rc13',packageRevision:7,apiVersion:8,databaseProvider:'postgresql',databaseVersionNum:180006,schemaVersion:13,capabilities,productionAccepted:true});
     case '/api/auth/me': return reply({user:chief,csrfToken:'simulated'});
     case '/api/bootstrap': return reply({assets:[asset],locations:[asset.hall],locationAreas:[],assetLines:[],specialties:['مکانیک'],people,parts:[],catalogPaging:true});
     case '/api/pm/setup': return reply({today:'2026-12-17',workerEnabled:true,summary:{total:1,active:1,issued:0,ready:0,readyDueThisWeek:0,needsReview:0,supervisorBlocked:0}});

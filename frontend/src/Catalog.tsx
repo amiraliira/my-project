@@ -11,7 +11,7 @@ export function PageControls({ page, total, pageSize = 25, change, busy = false 
  const pages = Math.ceil(total / pageSize);
  return <div className="pagination"><span>{num(total, 0)} رکورد</span>{pages > 1 && <div><button type="button" className="button ghost small" disabled={busy || page <= 1} onClick={() => change(page - 1)}>قبلی</button><span>{num(page, 0)} از {num(pages, 0)}</span><button type="button" className="button ghost small" disabled={busy || page >= pages} onClick={() => change(page + 1)}>بعدی</button></div>}</div>;
 }
-export function ServerTable<T>({ result, changePage, busy, ...table }: { result: PageResult<T>; changePage: (page: number) => void; busy?: boolean; columns: { title: string; cell: (row: T) => ReactNode }[]; rowKey: (row: T) => string; onRow?: (row: T) => void; empty?: ReactNode }) {
+export function ServerTable<T>({ result, changePage, busy, ...table }: { result: PageResult<T>; changePage: (page: number) => void; busy?: boolean; columns: { title: string; cell: (row: T) => ReactNode }[]; rowKey: (row: T) => string; onRow?: (row: T) => void; openWholeRow?: boolean; empty?: ReactNode }) {
  return <><DataTable data={result.items} {...table} pagination={false}/><PageControls page={result.page} total={result.total} pageSize={result.pageSize} change={changePage} busy={busy}/></>;
 }
 

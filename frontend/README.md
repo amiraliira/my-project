@@ -4,9 +4,9 @@
 
 The React/TypeScript client **2.0.0-rc.13** pairs with API **8**, core schema **13** and capabilities `work-categories-v1` and `activity-reporting-v1`. Publish the matching `dist/` after backend health checks pass. See [Activity reports](../docs/features.md#activity-reports) for chart filters and drilldown.
 
-## R6-PM.3 calendar
+## R7-OEE.1 calendar
 
-Publish the prebuilt UI and backend from the same **R6-PM.3** release. Check [the 48-week calendar](../docs/features.md#schedule-a-pm-form) and [approval conflicts](../README.md#pm-schedule-review) before reopening access. The optional private `PM48-reference.json` is read in the operator's browser. Keep it out of `public/`, `dist/` and version control.
+Publish the prebuilt UI and backend from the same **R7-OEE.1** release. Check [the 48-week calendar](../docs/features.md#schedule-a-pm-form) and [approval conflicts](../README.md#pm-schedule-review) before reopening access. The optional private `PM48-reference.json` is read in the operator's browser. Keep it out of `public/`, `dist/` and version control.
 
 This frontend uses the R6 API and the existing database. The PM progress indicator counts filled results, including zero. It does not save, send or approve a sheet. On phones, regular inspection rows show each result below its activity. Tables with merged cells keep their original structure and scroll horizontally.
 

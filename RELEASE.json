@@ -1,9 +1,9 @@
 {
   "applicationVersion": "2.0.0-rc.13",
-  "packageRevision": 6,
-  "frontendBuild": "R6-UI.4",
-  "patch": "R6-PM.3",
-  "updateDate": "2026-12-23",
+  "packageRevision": 7,
+  "frontendBuild": "R7-UI.1",
+  "patch": "R7-OEE.1",
+  "updateDate": "2026-12-31",
   "apiVersion": 8,
   "coreSchemaVersion": 13,
   "optionalOeeSchemaVersion": 1,
@@ -52,15 +52,19 @@
     "pm-year-weeks-v1",
     "pm-company-calendar-48-v1",
     "pm-manual-weekly-release-v1",
-    "pm-completed-week-archive-v1"
+    "pm-completed-week-archive-v1",
+    "oee-machine-entry-v1",
+    "pm-substitute-approval-v1"
   ],
   "deploymentTool": {
-    "source": "amiraliira/develop",
+    "source": "amiraliira/my-project",
     "defaultMode": "check",
     "oeeActivation": "--apply --enable-oee",
     "requiresCore": 13,
     "optionalModuleVersion": 1,
     "reinstallExistingOee": false,
-    "automaticGitDeployment": false
+    "automaticGitDeployment": false,
+    "branch": "develop",
+    "windowsLauncher": "PAK-Deploy-v4"
   }
 }

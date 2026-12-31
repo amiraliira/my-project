@@ -2,7 +2,7 @@
 
 [Project README](../../README.md) · [Backend](../README.md) · [Optional OEE](../oee/README.md)
 
-The backend **PAK 2.0.0rc13, package revision 6** requires **core schema 13**.
+The backend **PAK 2.0.0rc13, package revision 7** requires **core schema 13**.
 Optional OEE uses module version **1**.
 
 **Already on core 13?** Skip migration SQL. Complete the [backup and data checks](../../deploy/README.md#existing-rc13-installation). For an older core, verify the backup and upgrade from the inspected version to **13**. If the current database already uses core 12, run only [12 to 13](#core-12-to-13). The database owner runs migrations explicitly. Existing report categories, passwords, issued PM identities, archives and installed OEE data are preserved.
@@ -339,7 +339,7 @@ imports PM files, migrates data or changes a password. Interpret the result:
 
 | Status / exit code | Meaning and next step |
 | --- | --- |
-| `ready` / `0` | Core 12 and optional OEE 1 pass the diagnostic; continue to foreground startup. |
+| `ready` / `0` | Core 13 and optional OEE 1 pass the diagnostic; continue to foreground startup. |
 | `oee-missing` / `2`, with `coreVerified: true` | Core is verified; OEE is absent in this database. Core startup can proceed. Activate OEE only through its separate guide if required. |
 | `runtime-privileged` / `1` | The effective runtime login still has forbidden authority; return to the mismatch inspection above. |
 | `core-upgrade-required` or `core-invalid` / `1` | Follow the inspected core-schema decision; a role correction alone is insufficient. |
@@ -347,7 +347,7 @@ imports PM files, migrates data or changes a password. Interpret the result:
 
 Keep the diagnostic output private when it contains installation details. Then
 use the [foreground startup and health check](../README.md#4-start-in-the-foreground).
-For this delivery, expect **2.0.0rc13, revision 6, API 8 and core schema 13**;
+For this delivery, expect **2.0.0rc13, revision 7, API 8 and core schema 13**;
 rc12/API 7/core 10 output identifies an older backend. Successful startup and the
 matching health response remain required after the read-only diagnostic.
 

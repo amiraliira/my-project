@@ -276,7 +276,13 @@ def create_app(config, *, services=None):
             if result.stream is not None:
                 return ClosingStreamingResponse(ThreadAffineStream(result.stream), status_code=result.status,
                     media_type=result.media_type, headers=dict(result.headers))
-            data = b"" if result.status == 204 else result.binary if result.binary is not None else dumps(result.payload).encode("utf-8")
+            if result.status == 204:
+                data = b""
+            elif result.binary is not None:
+                data = result.binary
+            else:
+                # Large Persian reports must not serialize on the event loop.
+                data = await run_in_threadpool(lambda payload: dumps(payload).encode("utf-8"), result.payload)
         except Exception as error:
             if result is not None and result.stream is not None:
                 await run_in_threadpool(result.stream.close)

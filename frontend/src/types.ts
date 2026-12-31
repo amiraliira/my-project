@@ -15,6 +15,7 @@ export interface WorkOrder {
  workTarget?: 'location' | 'equipment';
  reportedDowntimeMinutes?:number|null;
  pmEffectiveSupervisorId?:string; pmOriginalSupervisorId?:string; pmCanTransferResponsibility?:boolean; pmExecutionSpecialty?:string;
+ pmCanDelegateApproval?:boolean; pmApprovalReviewerId?:string|null;
  pmOverdue?:boolean; pmAssigned?:boolean; pmOverdueDays?:number; pmLateExecution?:boolean; pmSubmittedAt?:string|null; pmExecutedAt?:string|null;
  pmAssetCodes?:string[]; pmWeeklyPlanId?:string; pmSpecialty?:string; pmSupervisorId?:string; pmSheet?:import('./PmLibrary').PmTemplate; pmResults?:Record<string,string>; pmExecutionState?:string; pmWindow?:{year:number;month:number;week:number;startDate:string;endDate:string;startUtc:string;endUtc:string};
  id: string; number: string; version: number; planId?: string; type: string; status: string; assetId: string; assetCode: string; assetName: string; hall: string; line: string; title: string; description: string; workDate: string; startTime: string; endTime: string; durationMinutes: number; dueDate?: string | null; createdBy: string; createdByName: string; assigneeId?: string | null; assigneeName?:string|null; participants: Participant[]; parts: OrderPart[]; noteType?: string | null; note?: string | null; component?: string | null; downtimeMinutes: number; productionStopped: boolean; checklist?: ChecklistItem[]; score?: number; createdAt: string; updatedAt: string; approvals?: Approval[]; history?: Record<string, unknown>[];

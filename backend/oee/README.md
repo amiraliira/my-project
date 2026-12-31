@@ -2,7 +2,7 @@
 
 [Project README](../../README.md) · [Backend](../README.md) · [Database upgrade and backup](../schema/README.md) · [Nginx deployment](../../deploy/README.md)
 
-PAK **2.0.0-rc.13, delivery revision 6** requires **core schema 13**. The optional **OEE module uses version 1**.
+PAK **2.0.0-rc.13, delivery revision 7** requires **core schema 13**. The optional **OEE module uses version 1**.
 Verify the core schema and backend startup before activating OEE.
 
 For the supported Docker deployment, follow [Enable OEE during deployment](../../deploy/README.md#enable-oee-during-deployment) to run the backup, installation and verification together. The steps below are the manual alternative. Skip the creation SQL after successful activation.
@@ -50,7 +50,7 @@ version 1.
 
 | `status` | Interpretation and next step | Exit code |
 | --- | --- | --- |
-| `ready` | Core/runtime checks and OEE metadata checks passed; skip installation. If `activeLineCount` is zero, a planner must define/activate a line before daily entry. | 0 |
+| `ready` | Core/runtime checks and OEE metadata checks passed; skip installation. If `activeLineCount` is zero, the technical head or planner must define or activate a line before daily entry. | 0 |
 | `core-upgrade-required` | An earlier supported core is connected. Apply the documented core upgrades for the inspected marker and retain any existing OEE v1 installation. | 1 |
 | `core-invalid` | Core marker or full core contract failed. Use the database guide; do not manufacture a marker or initialize a replacement. | 1 |
 | `runtime-privileged` | The selected login has administrative, schema-creation or ownership authority. Correct the selected login/overrides or identified privilege problem first. | 1 |
@@ -193,17 +193,40 @@ From the same selected runtime configuration, repeat `python -B tools/check_data
 
 ## 4. Start the application and use OEE
 
-Follow [backend startup](../README.md), then verify the API before opening the
-matching rc13 frontend. Sign in as a **planner** to define OEE lines and enter
-daily sheets, or as **head** to view lines, daily results and reports. Other roles
-do not gain OEE access merely because the database tables exist.
+Use the [matching backend](../README.md) and frontend. In this development build, **رئیس فنی** (head) and **کارشناس نت** (planner) can configure machines, enter shifts, correct records and read reports. The website administrator role alone does not grant OEE access. Existing core 13 and OEE 1 installations need no schema change for these features. Keep the server configuration and the four OEE tables intact.
 
-1. As planner, define an active line, its products and applicable equipment/components. Enter standard product rates when OEE/performance values are required; missing rates remain visibly unknown.
-2. Open a daily morning/night sheet. Enter shift times, production and rejected counts, and any stops. Enter an explicit zero when production or rejects are zero. The server checks counts, stop/shift overlaps and the recorded line-version snapshot.
-3. Save a draft while the shift is incomplete. Final submission requires explicit product counts and a finished shift. Correcting a final sheet requires a reason and creates another immutable revision.
-4. As head, open daily sheets and a date/line report. Report totals use final sheets; drafts remain labelled in the list. The head can read, while the planner writes. Other roles do not gain these rights through their website administrator status.
+### Empty screen or missing module
 
-Only technical stoppage reduces run time: **run minutes = shift minutes − technical-stop minutes**. CIP/planned and nontechnical intervals remain part of run time. No sample production data is inserted by activation. Rehearse entry and correction with generated local data before the operator's approved real workflow; record exactly what was checked without claiming company-server activation from a local test.
+- When the module is ready but there are no machines, use either startup route below. Running installation SQL again will not populate the list.
+- When the module is missing or permissions are incomplete, follow sections 1–3 of this guide. An unavailable module and an empty catalog require different actions. The API refuses writes if required guards or grants are missing.
+
+### Start with the downtime workbook
+
+1. Open **کارکرد خطوط و OEE → ورود از اکسل**. Drop one monthly XLSX file such as `1405.08.xlsx`. Use the Persian year and month of the records in the filename. Save recalculated formulas in Excel before reading. The browser uses the cached values and never runs macros or formulas.
+2. Use numbered daily tabs and the **کل** summary. The parser expects the existing two header rows at 3–4 and data from row 5. Daily columns A–G are machine, code, start, end, downtime minutes, cause and failure count. On **کل**, A/B identify the machine, C/E hold downtime minutes and count, and G holds monthly operating minutes. Put matching start, end and reason entries on separate lines in each cell for multiple stops.
+3. Check totals and expand **مشاهده مغایرت‌ها و ردیف‌های ناقص**. The list distinguishes invalid dates, missing clocks, time overlaps, count or duration disagreements and ambiguous codes. A missing time is never inferred. Monthly operating time is a comparison value and cannot supply individual shift times.
+4. Select up to 100 unambiguous codes. Review and confirm **تطبیق و افزودن**. Only selected codes and names go to the API. It matches existing machine codes without replacing their definitions or reactivating inactive lines. The transaction creates only new machines. Cancel to leave the database unchanged. The workbook stays in the browser and is discarded when you leave the workspace or reload.
+5. In **توقفات روزانه**, choose **باز کردن روز**. Verify the device and date, set the shift hours, then use **انتقال به فرم این شیفت**. Only complete intervals within the shift are proposed. Check overnight events against the date on which the shift started. Check the cause and classification before saving. If the button says **بررسی مغایرت**, inspect the source values and enter the corrected time manually. Selecting or matching a file never finalizes a shift.
+
+### Start manually or set recurring hours
+
+1. Select **تعریف خط جدید** and enter a unique code and name. Hall, equipment and component links are optional. For an existing line, select it and open **تنظیمات دستگاه**.
+2. Enter the normal morning start. Select **دو شیفت ۱۲ ساعته از شروع صبح** to propose two consecutive shifts. Adjust all four times independently. For example, 06:30–18:30 and 18:30–06:30 end the following morning. Leave both fields of a shift empty to omit its preset. Overlapping presets are rejected.
+3. Add product profiles with standard units per minute only when speed performance is required. Save the device. Presets apply to new forms and remain editable per shift. Previously saved forms retain their recorded times and product rates.
+
+### Complete and review a shift
+
+1. Choose the date on which the shift **starts** and select **شیفت صبح** or **شیفت شب**. Enter the actual start and end in 24-hour format. An earlier end means the next day. Overlapping shifts on the same device are rejected even across midnight.
+2. Enter the production count if known. A blank count is unknown, while zero means measured zero. Use the single count and product label or select one or more configured products with **+ محصول**. Expand the optional fields for operator, supervisor, tank number and notes. New technical sheets omit waste. Historical sheets with recorded quality keep their original fields.
+3. Add each stop with **+ توقف**. Select its class, start, restart and cause. A single incident can name several components. Avoid entering its duration twice. Use the extra fields to record root cause and corrective action.
+4. Save a draft until the shift ends, then use **ثبت نهایی شیفت**. A correction to a final sheet requires a reason and appends a revision. Refresh and compare if another user has saved a newer version.
+5. Open **گزارش و سوابق**, choose the period and optionally a line. Final shifts contribute to the totals. The list also identifies drafts. Select a shift row to reopen it. **خروجی CSV برای اکسل** exports the machine summary for the selected period. The columns use minutes, production units and percentages. When importing the CSV into Excel, set the machine code column to Text to preserve leading zeros.
+
+### Reading the numbers
+
+Only technical stoppage reduces operating time. For a 720-minute shift with 30 technical minutes and 60 minutes of CIP, operating time is 690 minutes and availability is 95.83%. Planned cleaning and nontechnical intervals remain in operating time. The report divides total operating minutes by the failure count for MTBF, and technical minutes by the same count for MTTR. With no failures these ratios are undefined. Period ratios use summed facts.
+
+Missing production, standard speed or quality can leave dependent values blank. Technical availability is still meaningful without a rejection count. **A dash for quality or full OEE does not mean zero or 100%.** Confirm the details and sample arithmetic before using a new release on production data.
 
 ## 5. Troubleshooting
 

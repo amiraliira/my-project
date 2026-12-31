@@ -1,10 +1,13 @@
 """PostgreSQL checks for review, snapshot integrity, isolation and replay."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from time import perf_counter
 import unittest
+from unittest.mock import patch
 
 from pak_maintenance import pm_calendar as cal
-from pak_maintenance.common import ApiError
+from pak_maintenance.common import ApiError, dumps, loads
+from pak_maintenance.database import Connection
 from pak_maintenance.pm_weekly_issue import WeeklyIssueService
 import test_pm_governance as fixtures
 
@@ -36,6 +39,79 @@ class WeeklyIssueTests(unittest.TestCase):
 
     def send(self):
         return self.s.issue(self.head, self.payload, self.now)
+
+    def test_backdated_issue_keeps_revision_title_through_preview_order_and_history(self):
+        self.prepare(1)
+        first = self.page["items"][0]
+        # A later publication changes the library label, never the older visit.
+        with self.db.transaction() as c:
+            body = loads(c.scalar("SELECT body FROM pm_templates WHERE id=:id", dict(id=first["templateId"])))
+            body.update(title="عنوان تازه", version=2)
+            args = dict(id=first["templateId"], title=body["title"], body=dumps(body),
+                        stamp=cal.utc_text(self.now + timedelta(days=1)))
+            c.execute("UPDATE pm_templates SET title=:title,version=2,body=:body WHERE id=:id", args)
+            c.execute("INSERT INTO pm_template_revisions(template_id,revision,body,reason,actor_id,created_at) "
+                      "VALUES(:id,2,:body,'اصلاح عنوان','head',:stamp)", args)
+        self.now += timedelta(days=8)
+        review = self.s.review(self.head, self.date, self.now)["items"][0]
+        self.assertEqual((review["title"], review["templateVersion"]), (first["title"], 1))
+        preview = self.s.preview(self.head, first["planId"], self.date, review["token"], self.now)
+        self.assertEqual((preview["title"], preview["version"]), (first["title"], 1))
+        self.payload["items"][0]["supervisorId"] = "se"
+        self.assertEqual(self.send()["generated"], 1)
+        history = self.s.review(self.head, self.date, self.now)["items"][0]
+        self.assertEqual((history["title"], history["templateVersion"], history["supervisorId"]),
+                         (first["title"], 1, "se"))
+        with self.db.connect() as c:
+            order = loads(c.scalar("SELECT body FROM orders"))
+            self.assertEqual((order["title"], order["pmSheet"]["version"]), (first["title"], 1))
+        next_visit = self.s.review(self.head, instant=self.now)["items"][0]
+        self.assertEqual((next_visit["title"], next_visit["templateVersion"], next_visit["supervisorId"]),
+                         ("عنوان تازه", 2, "sm"))
+
+    def test_batch_statement_count_and_atomicity(self):
+        self.prepare(1)
+        # Clone one synthetic weekly plan in this disposable database only.
+        with self.db.transaction() as c:
+            c.execute("""INSERT INTO pm_weekly_plans
+                SELECT 'plan-' || n,template_id,asset_id,supervisor_id,specialty,hall,version,active,
+                       mapping_confirmed,start_date,cursor_month,next_scan,
+                       jsonb_set(body::jsonb,'{id}',to_jsonb('plan-' || n))::text
+                FROM pm_weekly_plans CROSS JOIN generate_series(1,499) n""")
+            c.execute("""INSERT INTO pm_plan_revisions
+                SELECT id,version,body,'برنامهٔ آزمایشی','head',:stamp FROM pm_weekly_plans
+                WHERE id<>:source""", dict(stamp=cal.utc_text(self.now), source=self.page["items"][0]["planId"]))
+        statement = Connection._statement
+        calls = []
+
+        def count(connection, sql, params):
+            calls.append(sql)
+            return statement(connection, sql, params)
+
+        counts = []
+        for week, size in enumerate((40, 500), 1):
+            window = cal.get_week(1405, 10, week)
+            self.now = window.utc_window()[0]
+            page = self.s.review(self.head, instant=self.now)
+            self.payload = dict(date=page["startDate"], items=[
+                dict(planId=item["planId"], token=item["token"]) for item in page["items"][:size]])
+            calls.clear()
+            start = perf_counter()
+            with patch.object(Connection, "_statement", count):
+                self.assertEqual(self.send(), dict(generated=size, alreadyIssued=0))
+            counts.append(len(calls))
+            print(f"PM issue {size} visits, {len(calls)} statements incl. transaction, "
+                  f"{(perf_counter()-start)*1000:.1f} ms", flush=True)
+            self.assertEqual(self.send(), dict(generated=0, alreadyIssued=size))
+        with self.db.connect() as c:
+            self.assertEqual(c.scalar("SELECT COUNT(*) FROM orders"), 540)
+            self.assertEqual(c.scalar("SELECT COUNT(*) FROM pm_weekly_assets"), 540)
+            self.assertEqual(c.scalar("SELECT COUNT(*) FROM pm_weekly_occurrences"), 540)
+            self.assertEqual(c.scalar("SELECT COUNT(DISTINCT entity_id) FROM audit WHERE action='issue-weekly-pm'"), 540)
+            self.assertEqual(c.scalar("SELECT COUNT(*) FROM audit WHERE action='issue-weekly-pm'"), 540)
+            self.assertEqual(c.scalar("SELECT COUNT(*) FROM pm_weekly_plans WHERE cursor_month=140509"), 500)
+        self.assertEqual(counts[0], counts[1])
+        self.assertLessEqual(counts[1], 18)
 
     def test_saturday_read_only_selection_single_owner_history_and_repeat(self):
         self.prepare()

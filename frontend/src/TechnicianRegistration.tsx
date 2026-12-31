@@ -7,7 +7,8 @@ import { OwnPerformance } from './Performance';
 import './technician-pm.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { api, post, put } from './api';
+import { api } from './api';
+import { saveOrder } from './orderSave';
 
 import { OrderDetail } from './Orders';
 import { CatalogSelect, PageControls } from './Catalog';
@@ -54,16 +55,9 @@ function RegistrationForm({ context, existing, saved, reset }: { context: PagePr
   setBusy(true);
   try {
    const payload = { version: savedOrder?.version, type, ...(locationOnly ? { hall } : { assetId }), title, description, workDate, startTime: start || null, endTime: end || null, dueDate: existing?.dueDate || null, assigneeId: existing?.assigneeId || null, participants: selectedPeople.filter(person => person.minutes > 0).map(person => ({ personId: person.personId, minutes: person.minutes })), parts: parts.map(part => ({ partId: part.partId, quantity: part.quantity })), noteType, note: noteType ? note : '', component: noteType === 'technical' ? component : '', productionStopped: stopped, downtimeMinutes: stopped ? downtime : 0, checklist };
-   const result = savedOrder ? await put<WorkOrder>('/orders/' + savedOrder.id, payload) : await post<WorkOrder>('/orders', payload, { 'X-Idempotency-Key': createKey.current });
-   setSavedOrder(result); saved();
-   if (submit) {
-    try { await post('/orders/' + result.id + '/submit', { version: result.version }); }
-    catch (submitError) {
-     try { const current = await api<WorkOrder>('/orders/' + result.id); setSavedOrder(current); if (!['draft', 'returned'].includes(current.status)) { notify('گزارش برای تأیید ارسال شده است.'); saved(); reset(); return; } } catch { /* The saved id is retained for a safe retry. */ }
-     throw submitError;
-    }
-   }
-   notify(submit ? 'کار ثبت و برای تأیید ارسال شد.' : 'پیش‌نویس کار ذخیره شد.'); saved(); reset();
+   const { recovered } = await saveOrder(payload, { previous: savedOrder, createKey: createKey.current, submit, remember: setSavedOrder, saved });
+   notify(recovered ? 'گزارش برای تأیید ارسال شده است.' : submit ? 'کار ثبت و برای تأیید ارسال شد.' : 'پیش‌نویس کار ذخیره شد.');
+   reset();
   } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
  }
  return <form className="registration-card registration-form" onSubmit={event => void save(event, true)}><div className="registration-form-heading"><h2>{existing ? 'ویرایش گزارش کار' : 'ثبت گزارش کار'}</h2></div><ErrorBox text={error}/>{structureLocked && <p className="registration-hint">مشخصات برگهٔ تخصیص‌یافته ثابت است؛ نتیجهٔ کار را ثبت کنید.</p>}{savedOrder && !existing && <p className="registration-hint">پیش‌نویس ذخیره شد. ارسال مجدد از همین فرم انجام شود.</p>}
@@ -87,10 +81,15 @@ export default function TechnicianRegistration(context: PageProps) {
  const [recordPage, setRecordPage] = useState(1), [assignedPage, setAssignedPage] = useState(1);
  const [editing, setEditing] = useState<WorkOrder | undefined>(), [pmEditing, setPmEditing] = useState<WorkOrder | undefined>(), [formVersion, setFormVersion] = useState(0), [detail, setDetail] = useState(''), [openRecords, setOpenRecords] = useState(false), [status, setStatus] = useState(''), [loadError, setLoadError] = useState(''), [opening, setOpening] = useState(''), [pmBusy, setPmBusy] = useState(false);
  const formRef = useRef<HTMLDivElement>(null), pmFormRef = useRef<HTMLDivElement>(null), editRequest = useRef<AbortController | null>(null), tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
- useEffect(() => () => editRequest.current?.abort(), []);
- const reset = useCallback(() => { editRequest.current?.abort(); setEditing(undefined); setFormVersion(value => value + 1); }, []);
- const resetPm = useCallback(() => { editRequest.current?.abort(); setPmEditing(undefined); setPmBusy(false); }, []);
- const closeDetail = useCallback(() => setDetail(''), []);
+ useEffect(() => () => { editRequest.current?.abort(); editRequest.current = null; }, []);
+ const cancelOpening = useCallback(() => {
+  editRequest.current?.abort();
+  editRequest.current = null;
+  setOpening('');
+ }, []);
+ const reset = useCallback(() => { cancelOpening(); setEditing(undefined); setFormVersion(value => value + 1); }, [cancelOpening]);
+ const resetPm = useCallback(() => { cancelOpening(); setPmEditing(undefined); setPmBusy(false); }, [cancelOpening]);
+ const closeDetail = useCallback(() => { cancelOpening(); setDetail(''); }, [cancelOpening]);
  useEffect(() => { setRecordPage(1); }, [status]);
  const records = useResource<OrderPage>('/orders?' + new URLSearchParams({ paged: 'true', page: String(recordPage), pageSize: '25', status }), { orders: [], total: 0, page: 1, pageSize: 25, totalPages: 0 }, 30000, tab === 'registration' && openRecords);
  const tasks = useResource<OrderPage>('/orders?' + new URLSearchParams({ paged: 'true', page: String(assignedPage), pageSize: '25', view: 'registrationAssignedPending' }), { orders: [], total: 0, page: 1, pageSize: 25, totalPages: 0 }, 30000, tab === 'registration');
@@ -102,8 +101,8 @@ export default function TechnicianRegistration(context: PageProps) {
  useEffect(() => { if (tab === 'pm' && !pmTasks.loading && !pmTasks.error && pmTasks.updatedAt && pmTasks.data.page === pmPage) { const lastPage = Math.max(1, pmTasks.data.totalPages); if (pmPage > lastPage) setPmPage(lastPage); } }, [tab, pmTasks.loading, pmTasks.error, pmTasks.updatedAt, pmTasks.data.page, pmTasks.data.totalPages, pmPage]);
  const orders = records.data.orders, assigned = tasks.data.orders, loading = tab === 'pm' ? pmTasks.loading : (openRecords && records.loading) || tasks.loading;
  const reload = () => { records.reload(); tasks.reload(); pmTasks.reload(); setPerformanceRevision(value => value + 1); };
- function chooseTab(next: 'registration' | 'pm') { if (pmBusy) return; setTab(next); setLoadError(''); }
- function choosePmView(next: 'pending' | 'submitted' | 'completed') { setPmView(next); setPmPage(1); }
+ function chooseTab(next: 'registration' | 'pm') { if (pmBusy) return; if (next !== tab) cancelOpening(); setTab(next); setLoadError(''); }
+ function choosePmView(next: 'pending' | 'submitted' | 'completed') { if (next !== pmView) cancelOpening(); setPmView(next); setPmPage(1); }
  async function edit(order: WorkOrder) {
   if (pmBusy) return;
   editRequest.current?.abort(); const controller = new AbortController(); editRequest.current = controller; setLoadError(''); setOpening(order.id);
@@ -115,7 +114,9 @@ export default function TechnicianRegistration(context: PageProps) {
    if (fullOrder.pmWeeklyPlanId) { setPmEditing(fullOrder); setTab('pm'); requestAnimationFrame(() => pmFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }
    else { setEditing(fullOrder); setFormVersion(value => value + 1); setTab('registration'); requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }
   } catch (e) { if (!controller.signal.aborted) setLoadError(errorText(e)); }
-  finally { if (!controller.signal.aborted) setOpening(''); }
+  finally {
+   if (editRequest.current === controller) { editRequest.current = null; setOpening(''); }
+  }
  }
  return <>
   <div className="registration-card registration-connection">

@@ -38,7 +38,7 @@ PID = LOGS / "uvicorn.pid"
 BACK = DESK / "backend"
 UI = DESK / "UI"
 PY = str(DESK / "venv/bin/python")
-REPO = "https://github.com/amiraliira/develop.git"
+REPO = "https://github.com/amiraliira/my-project.git"
 DB = "pak_maintenance"
 DOCKER = ["docker", "--host", "unix:///var/run/docker.sock"]
 LIVE = "FanipakDB"
@@ -87,8 +87,8 @@ def checkout(commit, dest):
         return command(["git","-C",str(dest),*args],label="Git "+args[0]).stdout
     dest.mkdir()
     git("init","-q")
-    git("fetch","--no-tags","--depth=1",REPO,commit)
-    require(git("rev-parse","FETCH_HEAD").decode().strip()==commit, "Unexpected Git commit")
+    git("fetch","--no-tags","--depth=1",REPO,"refs/heads/develop")
+    require(git("rev-parse","FETCH_HEAD").decode().strip()==commit, "The approved SHA is not the tip of my-project/develop. Review the current commit.")
     git("checkout","-q","--detach",commit)
     return dest
 
@@ -114,8 +114,10 @@ def stage(source, root):
     tool(root,"verify_source")
     rel=json.loads((root/"RELEASE.json").read_bytes())
     require((rel["applicationVersion"],rel["coreSchemaVersion"],rel["apiVersion"])==("2.0.0-rc.13",13,8)
-            and rel["packageRevision"]>=6 and not rel["startupMigrates"]
-            and "pm-manual-weekly-release-v1" in rel["requiredCapabilities"],
+            and rel["packageRevision"]>=7 and not rel["startupMigrates"]
+            and {"pm-manual-weekly-release-v1","pm-substitute-approval-v1","oee-machine-entry-v1"} <= set(rel["requiredCapabilities"])
+            and rel["deploymentTool"].get("source")=="amiraliira/my-project"
+            and rel["deploymentTool"].get("branch")=="develop",
             "Unsupported release. Use the manual upgrade procedure.")
     info("Verified",rel["applicationVersion"],rel.get("patch",""),"manifest",digest(source/"source-manifest.json"))
     return rel
@@ -132,7 +134,7 @@ def diagnose(folder):
         lines=report["oee"]["activeLineCount"]
         info("OEE v1 ready. Active lines:",lines)
         if lines==0:
-            info("A planner must define or activate the first production line for daily entry.")
+            info("A planner or technical head can add machines manually or match an XLSX file before entry.")
     return report["status"]
 
 def preflight(folder,enable_oee=False):
@@ -152,8 +154,7 @@ def preflight(folder,enable_oee=False):
             "Expected production settings with manual PM issuance. Check backend.env.")
     require(endpoint.scheme=="http" and endpoint.hostname=="192.168.12.92" and endpoint.port in (None,80),
             "This package targets the existing HTTP Nginx server at 192.168.12.92")
-    for foldername in (config.seed_directory,config.backup_directory):
-        require(Path(foldername).resolve().is_relative_to(DATA), "Expected seed and backups under PAK-data")
+    verify_data_paths(config)
     status=diagnose(folder)
     info("Core 13 verified.",status)
     if status=="oee-missing":
@@ -331,16 +332,217 @@ def verify_running(pid):
             (prefix[1:] in (["-m","uvicorn"],["-B","-m","uvicorn"],[str(Path(PY).parent/"uvicorn")]))
             and (proc/"exe").resolve()==Path(PY).resolve() and serving(pid,5187),
             "The recorded process is not the expected single-worker Uvicorn on 5187")
-    live=dict(pair.split(b"=",1) for pair in (proc/"environ").read_bytes().split(b"\0") if b"=" in pair)
-    require(live.get(b"PAK_ENV_FILE")==os.fsencode(CONFIG)
-            and not any(k.startswith(b"PAK_") and k!=b"PAK_ENV_FILE" for k in live),
-            "Start the existing service with only PAK_ENV_FILE and the documented command first")
+    entries = (pair.split(b"=", 1) for pair in (proc/"environ").read_bytes().split(b"\0") if b"=" in pair)
+    return active_file(entries)
 
-def stop_old(pid):
+def service_socket():
+    rows = [line.split() for line in Path("/proc/net/tcp").read_text().splitlines()[1:]]
+    sockets = [row for row in rows if row[1] == f"0100007F:{5187:04X}" and row[3] == "0A"]
+    require(sockets, "No listener on 127.0.0.1:5187. Check whether the current backend is running.")
+    require(len(sockets) == 1, "Multiple listening sockets on 127.0.0.1:5187. Check for duplicate services.")
+    require(sockets[0][7] == str(os.getuid()), "The 5187 listener is owned by a different account. Expected pak.")
+    return "socket:[" + sockets[0][9] + "]"
+
+def has_socket(proc, socket_name):
+    for fd in (proc / "fd").iterdir():
+        try:
+            if os.readlink(fd) == socket_name:
+                return True
+        except FileNotFoundError:
+            continue
+    return False
+
+def listener_pids():
+    # Resolve the socket once. All matching processes must be accounted for,
+    # including a supervisor sharing the socket with a worker.
+    socket_name = service_socket()
+    matches = []
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdecimal():
+            continue
+        try:
+            if proc.stat().st_uid != os.getuid() or not has_socket(proc, socket_name):
+                continue
+            require((proc / "cwd").resolve(strict=True) == BACK,
+                    "The 5187 listener runs outside ~/Desktop/backend. Check the service working directory.")
+            matches.append(int(proc.name))
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+    return matches
+
+def service_pid():
+    # A previous manual restart may leave a perfectly numeric, unrelated PID.
+    # Never signal it or edit the PID file to make a preflight pass.
+    recorded = None
+    if os.path.lexists(PID):
+        require(PID.is_file() and PID.resolve() == PID, "Unexpected uvicorn.pid path")
+        raw = PID.read_text().strip()
+        require(re.fullmatch("[1-9][0-9]{0,8}", raw), "Invalid uvicorn.pid. Check the existing process.")
+        recorded = int(raw)
+    matches = listener_pids()
+    require(matches, "Cannot identify a pak-owned listener in ~/Desktop/backend on 5187. Check /proc access.")
+    require(len(matches) == 1 and matches[0] > 1, "Ambiguous 5187 listener. Expected one standalone Uvicorn process.")
+    candidate = matches[0]
+    if recorded != candidate:
+        info("PID file:", recorded if recorded is not None else "missing", "| Active listener:", candidate,
+             "| Verifying Uvicorn before proceeding.")
+    return candidate
+
+def settings_reader():
+    # Called only after stage() has checked the release manifest. Never import
+    # executable code from the running backend to inspect its configuration.
+    require("reader_root" in globals(), "Release settings reader not initialized")
+    sys.path.insert(0,str(reader_root))
+    try:
+        from app import settings
+        require(settings.BACKEND_DIRECTORY == reader_root, "Wrong release settings reader")
+        return settings
+    finally:
+        sys.path.remove(str(reader_root))
+
+def verify_data_paths(config):
+    seed = Path(config.seed_directory).resolve()
+    backup = Path(config.backup_directory)
+    require(seed.is_relative_to(DATA), "Expected seed under ~/Desktop/PAK-data")
+    legacy = DESK / "PAK-backups"
+    require(backup.resolve().is_relative_to(DATA) or
+            (backup == legacy and backup.resolve() == legacy and backup.is_dir() and not backup.is_symlink()),
+            "Expected backups under ~/Desktop/PAK-data or the existing ~/Desktop/PAK-backups directory")
+
+def different_fields(left, right):
+    # Only output field names from the known schema, never data or raw environment keys.
+    from dataclasses import fields
+    names = []
+    for field in fields(left):
+        if field.name == "database":
+            for sub in fields(left.database):
+                if getattr(left.database,sub.name) != getattr(right.database,sub.name):
+                    names.append("database." + sub.name)
+        elif getattr(left,field.name) != getattr(right,field.name):
+            names.append(field.name)
+    return ", ".join(sorted(names))
+
+def active_file(entries):
+    env = {}
+    for key, value in entries:
+        if key.startswith(b"PAK_"):
+            require(key not in env, "Duplicate PAK setting in Uvicorn environment")
+            env[key] = value
+        elif key == b"HOME":
+            require(value == os.fsencode(HOME), "Uvicorn and installer have different home directories")
+    selector = env.pop(b"PAK_ENV_FILE", None)
+    selected = BACK / ".env"
+    if selector is not None:
+        available = (CONFIG, BACK / "backend.env", BACK / ".env")
+        selected = next((p for p in available if os.fsencode(p) == selector), None)
+        require(selected is not None, "Unexpected PAK_ENV_FILE. Expected an absolute path under the PAK installation.")
+    if not env:
+        return selected
+    reader = settings_reader()
+    overrides = {k: os.fsdecode(env[k.encode()]) for k in reader.ENV_NAMES if k.encode() in env}
+    if not overrides:
+        return selected
+    # PAK_ENV_FILE takes precedence over the implicit backend/.env. Without
+    # either file, the real loader requires a complete environment-only setup.
+    live_env = dict(overrides)
+    if selector is not None:
+        live_env["PAK_ENV_FILE"] = str(selected)
+    if selector is not None or os.path.lexists(selected):
+        settings_bytes(selected)
+    try:
+        live = reader.load_config(environ=live_env, backend_directory=BACK)
+    except Exception:
+        raise RuntimeError("Cannot validate the active Uvicorn settings. No values were exported.") from None
+    info("Checking effective Uvicorn settings against local files. Recognized overrides:", len(overrides))
+    # Prefer the same verified source even after prepare_settings creates a
+    # byte-identical private copy. If the private copy already existed with
+    # different formatting, use it only if its effective configuration matches.
+    equivalent = []
+    hints = []
+    for path in dict.fromkeys((selected, BACK / "backend.env", CONFIG)):
+        if not os.path.lexists(path):
+            continue
+        initial = settings_digest(path)
+        try:
+            standalone = reader.load_config(environ={"PAK_ENV_FILE": str(path)}, backend_directory=BACK)
+        except Exception:
+            reason = "incomplete or invalid"
+        else:
+            reason = different_fields(live, standalone) if standalone != live else ""
+            if not reason:
+                require(standalone == live, "Unrecognized settings difference")
+        require(settings_digest(path) == initial, "Settings file changed during comparison")
+        if reason:
+            hints.append(str(path.relative_to(DESK)) + " (" + reason + ")")
+            if path == CONFIG:
+                raise RuntimeError("Settings mismatch in PAK-data/backend.env: " + reason + ". No file was overwritten.")
+        else:
+            equivalent.append(path)
+    require(equivalent, "No existing settings file matches the running service. " +
+            ("; ".join(hints) if hints else "Expected PAK-data/backend.env, backend/backend.env or backend/.env."))
+    chosen = equivalent[0]
+    if CONFIG in equivalent and settings_digest(CONFIG) != settings_digest(chosen):
+        chosen = CONFIG
+    info("File-only settings match the running service.")
+    return chosen
+
+def settings_bytes(path):
+    import stat
+    require(path.is_file() and path.resolve() == path, "Missing or linked settings file: " + str(path))
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        require(stat.S_ISREG(os.fstat(fd).st_mode), "Settings must be a regular file")
+        data = stream.read(65537)
+    require(0 < len(data) <= 65536, "Settings must be a non-empty file of at most 64 KiB")
+    return data
+
+def settings_digest(path):
+    return hashlib.sha256(settings_bytes(path)).hexdigest()
+
+def select_settings(path):
+    # Mutate in place: command() binds ENV as its default when defined.
+    for env in (ENV, PAUSED):
+        env["PAK_ENV_FILE"] = str(path)
+
+def compare_settings(active, expected, must_exist=False):
+    require(settings_digest(active) == expected, "The active configuration changed during deployment")
+    if active != CONFIG and (must_exist or os.path.lexists(CONFIG)):
+        require(settings_digest(CONFIG) == expected,
+                "PAK-data/backend.env differs from the active backend settings. Resolve this conflict before updating.")
+
+def prepare_settings(active, expected):
+    # Apply only, while holding the deployment lock and before sending any signal.
+    compare_settings(active, expected)
+    if active != CONFIG and not os.path.lexists(CONFIG):
+        content = settings_bytes(active)
+        require(hashlib.sha256(content).hexdigest() == expected, "The active configuration changed before copying")
+        with tempfile.NamedTemporaryFile(dir=DATA, prefix=".pak-config-") as tmp:
+            os.fchmod(tmp.fileno(), 0o600)
+            tmp.write(content)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            compare_settings(active, expected)
+            try:
+                os.link(tmp.name, CONFIG)
+            except FileExistsError:
+                raise RuntimeError("PAK-data/backend.env appeared during deployment. Check again before updating.") from None
+        directory = os.open(DATA, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+        info("Created private PAK-data/backend.env from the live settings. Original retained.")
+    compare_settings(active, expected, must_exist=True)
+    select_settings(CONFIG)
+
+def stop_old(pid,active,config_hash):
     # A pidfd cannot be redirected to a later process by recycling a PID.
     fd=os.pidfd_open(pid)
     try:
-        verify_running(pid)
+        require(service_pid()==pid,"The active listener changed during deployment. Repeat preflight.")
+        require(verify_running(pid)==active,"The running backend configuration path changed")
+        compare_settings(active,config_hash,must_exist=True)
+        checkpoint()
         signal.pidfd_send_signal(fd,signal.SIGTERM)
         if not select.select([fd],[],[],60)[0]:
             info("Waiting for Uvicorn shutdown. Check logs. No second instance will start.")
@@ -407,7 +609,7 @@ def proxy(host,release):
         name=asset.decode()
         require(fetch(host,80,"/"+name)==(UI/name).read_bytes(), "Wrong Nginx asset "+name)
 
-def update(root,run,rel,cid,image,host,pid,config_hash,enable_oee=False):
+def update(root,run,rel,cid,image,host,pid,active,config_hash,enable_oee=False):
     # Preserve the old directories under a private run directory on the same filesystem.
     pairs=[(BACK,root/"backend",run/"previous-backend"),(UI,root/"frontend/dist",run/"previous-UI")]
     child=None
@@ -415,13 +617,13 @@ def update(root,run,rel,cid,image,host,pid,config_hash,enable_oee=False):
     try:
         checkpoint()
         info("Stopping verified Uvicorn PID",pid)
-        stop_old(pid)
+        stop_old(pid,active,config_hash)
         stopped=True
         checkpoint()
         info("Backing up PostgreSQL and testing the dump in a disposable container...")
         reference=backup(root/"backend",run,cid,image)
         checkpoint()
-        require(digest(CONFIG)==config_hash,"Configuration changed during deployment")
+        compare_settings(active,config_hash,must_exist=True)
         if enable_oee:
             reference=install_oee(root/"backend",cid,reference)
             checkpoint()
@@ -432,7 +634,7 @@ def update(root,run,rel,cid,image,host,pid,config_hash,enable_oee=False):
         stop_child(child)
         child=None
         checkpoint()
-        require(digest(CONFIG)==config_hash,"Configuration changed during validation")
+        compare_settings(active,config_hash,must_exist=True)
         info("Switching backend and UI...")
         for live,stage_dir,old in pairs:
             live.rename(old)
@@ -453,7 +655,7 @@ def update(root,run,rel,cid,image,host,pid,config_hash,enable_oee=False):
                     if live.exists():
                         live.rename(run/("failed-"+live.name))
                     old.rename(live)
-            require(digest(CONFIG)==config_hash,"Configuration changed. Inspect it before restarting the old app.")
+            require(settings_digest(CONFIG)==config_hash,"Configuration changed. Inspect it before restarting the old app.")
             previous=start(BACK,5187)
             publish_pid(previous.pid)
             wait_ready(previous,5187,host,None)
@@ -488,7 +690,7 @@ def main(argv=None):
             "Linux pidfd support and Python 3.11+ required")
     import fcntl
     os.umask(0o077)
-    for path in (DATA,CONFIG,LOGS,PID,UI,BACK,UI/"index.html",BACK/"app/main.py"):
+    for path in (DATA,LOGS,UI,BACK,UI/"index.html",BACK/"app/main.py"):
         require(path.exists() and path.resolve()==path, "Missing or unexpected path "+str(path))
     require(not (LOGS/"uvicorn.log").is_symlink(),"Unexpected log symlink")
     require(DATA.stat().st_dev==UI.stat().st_dev==BACK.stat().st_dev,"Folders must share a filesystem")
@@ -502,16 +704,22 @@ def main(argv=None):
             raise RuntimeError("Another PAK deployment is in progress") from None
         for sig in (signal.SIGHUP,signal.SIGTERM,signal.SIGINT):
             signal.signal(sig,interrupt)
-        raw_pid=PID.read_text().strip()
-        require(re.fullmatch("[1-9][0-9]{0,8}",raw_pid),"Invalid uvicorn.pid. Check the existing process.")
-        pid=int(raw_pid)
-        verify_running(pid)
-        config_hash=digest(CONFIG)
+        pid=service_pid()
         with tempfile.TemporaryDirectory(prefix=".pak-check-",dir=DATA) as work:
             folder=Path(work)
             src=checkout(args.git.lower(),folder/"repo") if args.git is not None else args.source.resolve()
             root=folder/"release"
             rel=stage(src,root)
+            global reader_root
+            reader_root=root/"backend"
+            active=verify_running(pid)
+            info("Verified PAK Uvicorn PID:",pid,"on 127.0.0.1:5187")
+            config_hash=settings_digest(active)
+            compare_settings(active,config_hash)
+            select_settings(active)
+            info("Verified settings file:",active)
+            if active != CONFIG and not os.path.lexists(CONFIG):
+                info("Apply will copy the verified settings file to PAK-data/backend.env before stopping the service.")
             cid,image,host=preflight(root/"backend",args.enable_oee)
             current=health(host,5187)
             require(current["packageRevision"]<=rel["packageRevision"],"Refusing a revision downgrade")
@@ -521,7 +729,7 @@ def main(argv=None):
                     test.bind(("127.0.0.1",5188))
             except OSError:
                 raise RuntimeError("Validation port 5188 is unavailable") from None
-            require(digest(CONFIG)==config_hash,"Configuration changed during preflight")
+            compare_settings(active,config_hash)
             checkpoint()
             if not args.apply:
                 info("Preflight passed. No switch or backup was performed. Use --apply in a maintenance window.")
@@ -535,7 +743,9 @@ def main(argv=None):
             for p in (root/"frontend/dist").rglob("*"):
                 p.chmod(0o755 if p.is_dir() else 0o644)
             (root/"frontend/dist").chmod(0o755)
-            update(root,run,rel,cid,image,host,pid,config_hash,args.enable_oee)
+            checkpoint()
+            prepare_settings(active,config_hash)
+            update(root,run,rel,cid,image,host,pid,active,config_hash,args.enable_oee)
     finally:
         os.close(lock)
 

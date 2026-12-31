@@ -1,16 +1,18 @@
 # PAK Maintenance
 
-PAK **2.0.0-rc.13, revision 6, patch R6-PM.3** uses 48 planning weeks per Persian year. Deploy the matching backend and prebuilt frontend together. The application still reports revision 6. Check the patch in `RELEASE.json` before switching.
+> **Development candidate** · [Local checks and architecture](qa/README.md) · [Daily line entry and workbook review](backend/oee/README.md#4-start-the-application-and-use-oee) · [Deployment checks](deploy/README.md)
+
+**2.0.0-rc.13 · revision 7 · R7-OEE.1** is the candidate on [develop](https://github.com/amiraliira/my-project/tree/develop). The [main branch](https://github.com/amiraliira/my-project/tree/main) records the previously deployed R6-PM.3 package. Match the release marker, backend and prebuilt frontend before switching. Pushing a commit does not start an installation. This candidate still needs an operator's Linux preflight and approval.
 
 **Already running rc13 with company data?** Start with [the data-preserving update](deploy/README.md#existing-rc13-installation). With a verified PostgreSQL core 13, this release requires **no migration, new database, PM reimport, password reset or new runtime dependency**. Keep the existing private configuration and PM originals. OEE remains optional. Check the installed module before considering activation.
 
-The [release notes](CHANGELOG.md) list changes since revision 5. The [operator guide](docs/features.md#schedule-a-pm-form) explains schedules and supervisor changes.
+The [release notes](CHANGELOG.md) list changes by revision. The [operator guide](docs/features.md#schedule-a-pm-form) explains schedules and supervisor changes.
 
 ## Linux deployment
 
 Use the [preflight and update instructions](deploy/README.md#assisted-linux-update) to check a reviewed commit from this repository. Running `deploy.sh` without arguments checks the candidate. A Git push alone does not deploy the site.
 
-If the line screen reports that OEE is missing, see [Enable OEE during deployment](deploy/README.md#enable-oee-during-deployment). The explicit option installs the absent module after a verified backup and checks the existing records. A planner then creates the production lines.
+If the line screen reports that OEE is missing, see [Enable OEE during deployment](deploy/README.md#enable-oee-during-deployment). The explicit option installs the absent module after a verified backup and checks the existing records. In this development copy, either the technical head or the maintenance planner can add machines manually or from the downtime workbook.
 
 ## Weekly release and archive
 

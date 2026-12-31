@@ -24,9 +24,10 @@ _NUMBERS = {
     "نه": 9, "ده": 10, "یازده": 11, "دوازده": 12, "پانزده": 15, "بیست": 20,
     "سی": 30, "چهل و پنج": 45, "شصت": 60, "نود": 90,
 }
-_COUNT_UNIT = re.compile(
-    r"(?<![\w.+-])(\d+|" + "|".join(_NUMBERS) + r")\s*(هفته|هفتگی|ماه|سال|روز|ساعت)"
-)
+_COUNT = r"\d+|" + "|".join(_NUMBERS)
+_COUNT_UNIT = re.compile(r"(?<![\w.+-])(" + _COUNT + r")\s*(هفته|هفتگی|ماه|سال|روز|ساعت)")
+_ADJECTIVE = re.compile(r"(?<![\w.+-])(?:(?P<count>" + _COUNT + r")\s*)?(هفتگی|ماهانه|سالانه)")
+_UNITS = {"هفتگی": "هفته", "ماهانه": "ماه", "سالانه": "سال"}
 
 
 @dataclass(frozen=True)
@@ -58,9 +59,9 @@ def read_period(original: str) -> PeriodInfo:
     text = " ".join(text.replace("سالیانه", "سالانه").split())
     text = re.sub(r"(?<!\w)(?:1|یک)\s*سال\s*و\s*نیم", "18 ماه", text)
     text = re.sub(r"(?<!\w)هر\s+(?=(?:هفته|ماه|سال)(?!\w))", "1 ", text)
-    text = re.sub(r"(?<!\w)هفتگی", "1 هفته", text)
-    text = re.sub(r"(?<!\w)ماهانه", "1 ماه", text)
-    text = re.sub(r"(?<!\w)سالانه", "1 سال", text)
+    # Apply the default of one only to a standalone adjective. In «دو هفتگی»
+    # the explicit count survives both a space and a normalized half-space.
+    text = _ADJECTIVE.sub(lambda m: (m["count"] or "1") + " " + _UNITS[m[2]], text)
     numbers = {"روز": set(), "هفته": set(), "ماه": set(), "ساعت": set()}
     for raw, unit in _COUNT_UNIT.findall(text):
         amount = int(raw) if raw.isdecimal() and len(raw) <= 9 else _NUMBERS.get(raw, 0)

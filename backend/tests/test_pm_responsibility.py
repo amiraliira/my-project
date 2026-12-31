@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from pak_maintenance.common import ApiError, User, loads
+from pak_maintenance.master_data import MasterDataService
 from pak_maintenance.pm_responsibility import effective_owner
 from pak_maintenance import pm_form_info as info
 import test_pm_service as fixtures
@@ -122,6 +123,97 @@ class PmResponsibilityTests(unittest.TestCase):
                     participants=[dict(personId="m1", minutes=60)], parts=[], checklist=[],
                     pmResults={cell["id"]: "سالم" for cell in info.cells(assigned["pmSheet"]) if cell.get("editable")})
         return self.work.save(self.users["m1"], body, self.id)
+
+    def account_change(self, identifier, **changes):
+        body = dict(code=identifier, name=identifier, role="supervisor", specialty="مکانیک",
+                    active=True, version=0)
+        body.update(changes)
+        return MasterDataService(self.db).save_user(self.users["admin"], body, identifier)
+
+    def test_substitute_approval_revokes_access_and_preserves_execution(self):
+        saved = self.execution(transferred=True)
+        submitted = self.work.submit(self.users["m1"], self.id, saved["version"])
+        version = submitted["version"]
+        head, previous, substitute = self.users["head"], self.users["sm2"], self.users["sm"]
+        approval = dict(version=version, decision="approve", grades=[dict(personId="m1", coefficient=2)])
+        delegation = dict(version=version, supervisorId="sm", approvalOnly=True)
+        self.assert_error(409, lambda: self.transfer(**delegation))
+        with self.db.transaction() as c:
+            c.execute("INSERT INTO sessions(id,user_id,epoch,expires) VALUES('session','sm2',0,'2099-01-01')")
+            archive = c.one("SELECT * FROM pm_submission_archive")
+            occurrence = c.one("SELECT * FROM pm_weekly_occurrences")
+            work = c.one("SELECT assignee_id,body,workflow_revision FROM orders")
+        self.account_change("sm2", active=False)
+        with self.db.connect() as c:
+            self.assertEqual(c.scalar("SELECT COUNT(*) FROM sessions"), 0)
+        self.assert_error(401, lambda: self.work.decision(previous, self.id, approval))
+        self.assert_error(403, lambda: self.work.get(substitute, self.id))
+        self.assert_error(403, lambda: self.transfer("manager", **delegation))
+        self.assert_error(403, lambda: self.pm.tasks(self.users["manager"], view="needs-reviewer"))
+        self.assert_error(409, lambda: self.transfer(version=version, supervisorId="sm"))
+        for target in ("m1", "sm2", "se", "missing"):
+            self.assert_error(400, lambda: self.transfer(**dict(delegation, supervisorId=target)))
+        page = self.pm.tasks(head, view="needs-reviewer")
+        self.assertEqual(page["total"], 1)
+        self.assertTrue(page["items"][0]["pmCanDelegateApproval"])
+        self.assertFalse(page["items"][0]["pmCanTransferResponsibility"])
+        self.assertTrue(self.pm.responsibility(head, self.id)["approvalOnly"])
+        with patch("pak_maintenance.pm_responsibility.audit", side_effect=RuntimeError("synthetic audit failure")):
+            with self.assertRaises(RuntimeError):
+                self.transfer(**delegation)
+        self.assertEqual(self.work.get(head, self.id)["version"], version)
+        self.assertEqual(self.work.inbox_page(substitute)["total"], 0)
+        updated = self.transfer(**delegation)
+        self.assertEqual(updated["pmEffectiveSupervisorId"], "sm2")
+        self.assertEqual(updated["pmApprovalReviewerId"], "sm")
+        self.assert_error(409, lambda: self.transfer(**delegation))
+        self.assertEqual(self.pm.tasks(head, view="needs-reviewer")["total"], 0)
+        self.assertEqual(self.pm.tasks(substitute, view="submitted")["total"], 1)
+        self.assertEqual(self.work.list_page(substitute)["total"], 1)
+        self.assertEqual(self.work.inbox_page(substitute)["counts"]["pm"], 1)
+        self.assertEqual(self.work.inbox_page(previous)["total"], 0)
+        self.assert_error(403, lambda: self.work.get(self.users["se"], self.id))
+        view = self.work.get(substitute, self.id)
+        self.assertTrue(view["canDecide"])
+        self.assertFalse(view["canReviewCorrect"])
+        approval["version"] = updated["version"]
+        self.assert_error(403, lambda: self.work.review_correct(substitute, self.id, dict(
+            version=updated["version"], reason="اصلاح زمان گزارش", startTime="07:00")))
+        def approve(_):
+            try:
+                return self.work.decision(substitute, self.id, approval)["status"]
+            except ApiError as error:
+                return error.status
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(approve, range(2)))
+        self.assertEqual(outcomes.count("head"), 1)
+        self.assertTrue(any(status in (403, 409) for status in outcomes))
+        self.assertEqual(self.work.inbox_page(substitute)["total"], 0)
+        self.assert_error(403, lambda: self.work.get(substitute, self.id))
+        with self.db.connect() as c:
+            self.assertEqual(c.one("SELECT * FROM pm_submission_archive"), archive)
+            self.assertEqual(c.one("SELECT * FROM pm_weekly_occurrences"), occurrence)
+            self.assertEqual(c.one("SELECT assignee_id,body,workflow_revision FROM orders"), work)
+            self.assertEqual(c.scalar("SELECT COUNT(*) FROM pm_responsibility_transfers"), 1)
+            self.assertEqual(c.scalar("SELECT actor_id FROM approvals"), substitute.id)
+            self.assertEqual(c.scalar("SELECT actor_id FROM participant_scores"), substitute.id)
+            event = c.one("SELECT actor_id,details FROM audit WHERE action='delegate-weekly-pm-approval'")
+            self.assertEqual((event["actor_id"], loads(event["details"])["toSupervisorId"]), ("head", "sm"))
+
+    def test_substitution_expires_on_account_change_and_restored_owner_takes_priority(self):
+        saved = self.execution()
+        submitted = self.work.submit(self.users["m1"], self.id, saved["version"])
+        self.account_change("sm", specialty="برق")
+        delegated = self.transfer(version=submitted["version"], approvalOnly=True)
+        self.assertTrue(self.work.get(self.users["sm2"], self.id)["canDecide"])
+        self.account_change("sm2", active=False)
+        self.assert_error(403, lambda: self.work.get(self.users["sm2"], self.id))
+        self.account_change("sm2", active=True, version=1)
+        self.assertEqual(self.pm.tasks(self.users["head"], view="needs-reviewer")["total"], 1)
+        self.transfer(version=delegated["version"], approvalOnly=True)
+        self.account_change("sm", version=1)
+        self.assertEqual(self.work.inbox_page(self.users["sm2"])["total"], 0)
+        self.assertEqual(self.work.inbox_page(self.users["sm"])["total"], 1)
 
     def test_started_submitted_returned_completed_rejected_and_archive_freezes_both_owners(self):
         saved = self.execution(True)

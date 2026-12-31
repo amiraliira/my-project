@@ -78,7 +78,20 @@ def normalize_shift(body, profiles, components):
         profile = profiles[identifier]
         clean_products.append(dict(profileId=identifier, name=profile['name'], total=total,
             rejected=rejected, good=None if rejected is None else total-rejected, idealRate=rate(profile.get('idealRate'))))
-    return dict(start=body['start'], end=body['end'], nextDay=end>=1440,
+    details = {}
+    if type(body.get("technicalOnly", False)) is not bool:
+        raise ApiError(400, "نوع برگه معتبر نیست.")
+    if body.get("technicalOnly"):
+        details["technicalOnly"] = True
+    for key, label in (("operator", "اپراتور"), ("supervisor", "سرپرست"), ("batch", "شماره تانک"), ("productLabel", "نوع محصول")):
+        value = text(body.get(key, ""), maximum=100, field=label)
+        if value:
+            details[key] = value
+    if body.get("productionCount") is not None:
+        if products or not body.get("technicalOnly"):
+            raise ApiError(400, "جمع تولید را همراه ردیف‌های محصول وارد نکنید.")
+        details["productionCount"] = strict_int(body["productionCount"], minimum=0, maximum=1_000_000_000, field="جمع تولید")
+    return dict(start=body['start'], end=body['end'], nextDay=end>=1440, **details,
         shiftMinutes=end-start, stops=clean_stops, products=clean_products,
         note=text(body.get('note', ''), maximum=1000, field='توضیح'))
 
@@ -90,7 +103,7 @@ def facts(shift):
     # recorded, but only technical failures reduce operating time/availability.
     base = shift['shiftMinutes']
     run = base-sums['technical']
-    total = sum(p['total'] for p in shift['products'])
+    total = shift.get('productionCount', sum(p['total'] for p in shift['products']))
     if run == 0 and total:
         raise ApiError(400, 'با زمان کارکرد صفر، ثبت تعداد تولید مثبت ممکن نیست.')
     # Unknown quality or standard is never silently zero or 100 percent.
@@ -99,7 +112,11 @@ def facts(shift):
     speed_known = bool(shift['products']) and all(p['idealRate'] is not None for p in counted)
     ideal = sum((Decimal(p['total'])/p['idealRate'] for p in counted), Decimal(0)) if speed_known else None
     ideal_good = sum((Decimal(p['good'])/p['idealRate'] for p in counted), Decimal(0)) if speed_known and quality_known else None
-    return dict(shiftMinutes=shift['shiftMinutes'], plannedMinutes=sums['planned'],
+    extra = {}
+    if shift.get('technicalOnly'):
+        extra['technicalOnly'] = True
+        extra['unknownProduction'] = not shift['products'] and 'productionCount' not in shift
+    return dict(shiftMinutes=shift['shiftMinutes'], plannedMinutes=sums['planned'], **extra,
         technicalMinutes=sums['technical'], nontechnicalMinutes=sums['nontechnical'], failureCount=failures,
         productionMinutes=base, runMinutes=run, total=total,
         good=sum(p['good'] for p in counted) if quality_known else None,
@@ -132,8 +149,13 @@ def aggregate(items):
         quality=ratio(ideal_good,ideal,100) if ideal_good is not None else None,
         oee=ratio(ideal_good,base,100) if ideal_good is not None else None,
         technicalOee=ratio(ideal_good,run+technical,100) if ideal_good is not None else None)
+    if any(r.get("unknownProduction") for r in rows):
+        result.update(total=None, actualRate=None, performance=None, idealMinutes=None)
+    if any(r.get("technicalOnly") and r["good"] is None for r in rows):
+        result.update(good=None, rejected=None, idealGoodMinutes=None, quality=None, countQuality=None,
+                      oee=None, technicalOee=None)
     result['warnings'] = []
-    if positive and result['idealMinutes'] is None:
+    if positive and result['idealMinutes'] is None and result['total'] is not None:
         result['warnings'].append('سرعت استاندارد بعضی محصولات وارد نشده؛ کارایی سرعت و OEE کامل نیست.')
     if positive and result['good'] is None:
         result['warnings'].append('تعداد نامنطبق بعضی محصولات مشخص نشده؛ کیفیت و OEE کامل نیست.')

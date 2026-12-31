@@ -44,7 +44,7 @@ function fixture(url,role){
  const p=url.pathname.slice(4),user=userFor(role),rows=visits(role);
  const size=Number(url.searchParams.get('pageSize')||25);
  switch(p){
- case '/health':return {status:'ok',version:'2.0.0rc13',packageRevision:6,apiVersion:8,databaseProvider:'postgresql',databaseVersionNum:180006,schemaVersion:13,capabilities,productionAccepted:true};
+ case '/health':return {status:'ok',version:'2.0.0rc13',packageRevision:7,apiVersion:8,databaseProvider:'postgresql',databaseVersionNum:180006,schemaVersion:13,capabilities,productionAccepted:true};
  case '/auth/me':return {user,csrfToken:'local-fixture'};
  case '/bootstrap':return {assets,locations:assets.map(a=>a.hall),locationAreas:[],assetLines:[],specialties:['مکانیک','برق'],people:[technician,userFor('supervisor')],parts:[],catalogPaging:true};
  case '/performance':return {period:{kind:'monthly',year:1405,month:9,label:'آذر ۱۴۰۵'},years:[1405],scope:'own',people:[],details:[],detailPage:1,detailTotal:0,detailPageSize:20,totals:{peopleCount:1,minutes:2850,hours:47.5,activityCount:26,score:86.25}};

@@ -53,8 +53,56 @@ class OeeServiceCase(unittest.TestCase):
                 with self.subTest(actor=actor,path=path),self.assertRaises(ApiError) as denied:
                     self.request(method,path,actor=actor,body=body)
                 self.assertEqual(denied.exception.status,403)
-        with self.assertRaises(ApiError) as denied:self.request('POST','/api/oee/sheets',actor='head',body=self.body())
-        self.assertEqual(denied.exception.status,403)
+        self.assertEqual(self.request('POST','/api/oee/sheets',actor='head',body=self.body()).payload['version'],1)
+
+    def test_device_presets_technical_reports_and_excel_codes(self):
+        body = dict(lines=[dict(code='۵۴ \u061c- ۰۲',name='بطری'),dict(code='49-09',name='بسته')])
+        first = self.request('POST','/api/oee/lines/import',actor='head',body=body).payload
+        self.assertEqual(first["created"],2)
+        body["lines"][0].update(code="54-02",name="تغییر نکند")
+        repeated = self.request('POST','/api/oee/lines/import',actor='planner',body=body).payload
+        self.assertEqual(repeated['created'],0)
+        self.assertEqual(repeated['items'][0]['name'],'بطری')
+        times = dict(morning=dict(start="06:20", end="18:20"),night=dict(start="18:20", end="06:20"))
+        item = first["items"][0]
+        line = self.request('PUT','/api/oee/lines/'+item['id'],actor='head',
+                            body=dict(item,version=1,shiftTimes=times)).payload
+        self.assertEqual(line['shiftTimes'],times)
+        sheet = self.body(lineId=line['id'],lineVersion=2,technicalOnly=True,products=[],productionCount=4900,
+                          operator='آزمایشی',batch='B1',productLabel='تست',**times['night'],
+                          shift='night',stops=[dict(start='23:45',end='00:15',kind='technical',reason='توقف'),
+                                               dict(start='01:30',end='02:00',kind='planned',reason='CIP')])
+        saved = self.request('POST','/api/oee/sheets',actor='head',body=sheet).payload
+        self.assertEqual((saved['metrics']['runMinutes'],saved['metrics']['total'],saved['batch']), (690,4900,'B1'))
+        self.assertIsNone(saved['metrics']['oee'])
+        self.assertIsNone(saved['metrics']['rejected'])
+        self.request('POST','/api/oee/sheets',actor='planner',body=self.body())
+        report = self.request('GET','/api/oee/report',actor='head',query={
+            'from':sheet['workDate'],'to':sheet['workDate'],'view':'summary','pageSize':'1'}).payload
+        self.assertEqual(len(report['machines']),2)
+        self.assertEqual(report['metrics']['total'],7900)
+        self.assertEqual(report['metrics']['technicalMinutes'],60)
+        self.assertIsNone(report['metrics']['oee'])
+        self.assertNotIn("stops",report["items"][0])
+
+    def test_technical_only_never_invents_zero_production_or_quality(self):
+        saved = self.request('POST','/api/oee/sheets',actor='head',body=self.body(technicalOnly=True,products=[])).payload
+        m = saved['metrics']
+        self.assertEqual((m['runMinutes'],m['failureCount']),(450,1))
+        for key in ('total','oee','rejected','good','countQuality','actualRate'):
+            self.assertIsNone(m[key])
+        with self.assertRaises(ApiError):
+            self.request('POST','/api/oee/lines',actor='head',body=dict(code='L3',name='تست',shiftTimes=dict(
+                morning=dict(start='06:20',end='18:20'),night=dict(start='18:10',end='06:10'))))
+
+    def test_missing_revision_guard_blocks_writes(self):
+        with self.owner.transaction() as c:
+            c.execute("ALTER TABLE oee_sheet_revisions DISABLE TRIGGER oee_revisions_immutable")
+        for path, body in [('sheets', self.body()), ('lines',dict(code='L2',name='خط')),
+                           ('lines/import',dict(lines=[dict(code='L2',name='خط')]))]:
+            with self.assertRaises(ApiError) as error:
+                self.request('POST','/api/oee/'+path,actor='planner',body=body)
+            self.assertEqual(error.exception.status,503)
 
     def test_foreign_components_invalid_counts_and_client_rate_are_not_trusted(self):
         body=self.body();body['products'][0]['idealRate']=1000

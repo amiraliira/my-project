@@ -147,9 +147,13 @@ Choose all activities or any of the five registration categories, a date range, 
 
 Select a bar to see reports for that group with their descriptions, participants, minutes and consumed parts. The detail list uses the same period, category and access scope as the chart.
 
+## Substitute approval for an already submitted PM
+
+When the original supervisor is no longer eligible, the technical head can filter issued visits by **نیازمند جانشین تأیید**. Open **تعیین جانشین تأیید**, choose an active supervisor from the performing unit, enter a reason and confirm. This applies to a submitted single-technician visit awaiting its first supervisor approval. The substitute can approve the current submission only. The original execution owner, performer and submitted answers remain unchanged. Transfer an untouched draft through the ordinary responsibility action instead.
+
 ## Optional OEE
 
-OEE is module version 1 on the core schema-13 application. Activation is an explicit database operation, not a configuration toggle or PM scheduling change. The agreed availability loss is technical stoppage; CIP remains part of operating time. Actual line configuration and production figures are entered by the authorized users after activation. See the [OEE guide](../backend/oee/README.md).
+The technical head and maintenance planner can set up machines, read the monthly downtime workbook, adjust two shift windows per machine, enter counts and stops, and export a period summary. Open the [step-by-step OEE guide](../backend/oee/README.md#4-start-the-application-and-use-oee). Only technical stoppage reduces operating time. CIP stays in the time base. New technical sheets do not require waste. Missing quality leaves full OEE unknown. The existing core 13 and OEE 1 storage contract is unchanged.
 
 ## Shared interface behavior
 

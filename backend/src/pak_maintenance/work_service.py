@@ -10,7 +10,7 @@ from .common import ApiError, audit, now, today, dumps as json_dump, loads as js
 from .quantity import decimal_value, units, value
 from .score_facts import participant_score, round_score, stored_decimal, decimal_add, capture as capture_scores
 from .consumption_service import capture as capture_consumption
-from .pm_responsibility import effective_owner, owner_sql, execution_started
+from .pm_responsibility import owner_sql, reviewer_sql, execution_started
 from .work_review_correction import ReviewCorrectionMixin
 from .work_categories import LOCATION_WORK_TYPES, WORK_TYPES, general_hall_target, is_general_asset, location_state
 
@@ -116,9 +116,10 @@ class WorkService(ReviewCorrectionMixin):
         WorkService._role(user)
         if WorkService.management(user) or user.role == "planner":
             return True
-        occurrence = c.one("SELECT supervisor_id FROM pm_weekly_occurrences WHERE order_id=:id", {"id": row["id"]})
+        occurrence = c.one("SELECT " + reviewer_sql("p") + " AS reviewer FROM pm_weekly_occurrences p "
+                           "JOIN orders o ON o.id=p.order_id WHERE p.order_id=:id", {"id": row["id"]})
         if occurrence is not None:
-            return effective_owner(c, row["id"], occurrence["supervisor_id"]) == user.id if user.role == "supervisor" else row["assignee_id"] == user.id
+            return occurrence["reviewer"] == user.id if user.role == "supervisor" else row["assignee_id"] == user.id
         if user.id in {row["created_by"], row["assignee_id"]}:
             return True
         if user.role == "supervisor":
@@ -156,8 +157,9 @@ OR NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=p.order_id AND a.revisi
             return user.role == "head" and WorkService.all_participants_graded(c, row)
         if row["status"] != "supervisor" or user.role != "supervisor" or not user.specialty:
             return False
-        args = {"id": row["id"], "rev": row["workflow_revision"], "spec": user.specialty, "user": user.id}
-        return not c.scalar("SELECT COUNT(*) FROM pm_weekly_occurrences p WHERE p.order_id=:id AND " + owner_sql("p") + "<>:user", args) and bool(c.scalar("SELECT COUNT(*) FROM participants p WHERE p.order_id=:id AND p.specialty=:spec AND " + _needs_supervisor(), args)) and not c.scalar("SELECT COUNT(*) FROM approvals WHERE order_id=:id AND revision=:rev AND stage='supervisor' AND specialty=:spec AND decision='approve'", args)
+        return bool(c.scalar("SELECT EXISTS(SELECT 1 FROM orders o WHERE o.id=:id AND "
+                             + WorkService.decision_scope(user) + ")",
+                             dict(id=row["id"], viewer=user.id, specialty=user.specialty)))
 
     @staticmethod
     def read_scope(user, alias="o"):
@@ -170,7 +172,7 @@ OR NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=p.order_id AND a.revisi
         if user.role == "supervisor":
             if not user.specialty:
                 return "1=0"
-            return "(EXISTS(SELECT 1 FROM pm_weekly_occurrences pm_scope WHERE pm_scope.order_id=o.id AND " + owner_sql("pm_scope") + "=:viewer) OR (NOT EXISTS(SELECT 1 FROM pm_weekly_occurrences pm_scope WHERE pm_scope.order_id=o.id) AND (" + direct + " OR EXISTS(SELECT 1 FROM participants scope_p WHERE scope_p.order_id=o.id AND scope_p.specialty=:specialty) OR EXISTS(SELECT 1 FROM users scope_u WHERE scope_u.id=o.assignee_id AND scope_u.specialty=:specialty))))"
+            return "(EXISTS(SELECT 1 FROM pm_weekly_occurrences pm_scope WHERE pm_scope.order_id=o.id AND " + reviewer_sql("pm_scope") + "=:viewer) OR (NOT EXISTS(SELECT 1 FROM pm_weekly_occurrences pm_scope WHERE pm_scope.order_id=o.id) AND (" + direct + " OR EXISTS(SELECT 1 FROM participants scope_p WHERE scope_p.order_id=o.id AND scope_p.specialty=:specialty) OR EXISTS(SELECT 1 FROM users scope_u WHERE scope_u.id=o.assignee_id AND scope_u.specialty=:specialty))))"
         # Weekly PM remains restricted to its assigned technician even if a stale
         # participant/creator exists; the list and detail scopes must agree.
         return "((NOT EXISTS(SELECT 1 FROM pm_weekly_occurrences pm_scope WHERE pm_scope.order_id=o.id) AND (" + direct + " OR EXISTS(SELECT 1 FROM participants scope_p WHERE scope_p.order_id=o.id AND scope_p.person_id=:viewer))) OR o.assignee_id=:viewer)"
@@ -179,7 +181,7 @@ OR NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=p.order_id AND a.revisi
     def decision_scope(user):
         WorkService._role(user)
         if user.role == "supervisor" and user.specialty:
-            return "o.status='supervisor' AND NOT EXISTS(SELECT 1 FROM pm_weekly_occurrences pm_owner WHERE pm_owner.order_id=o.id AND " + owner_sql("pm_owner") + "<>:viewer) AND EXISTS(SELECT 1 FROM participants p WHERE p.order_id=o.id AND p.specialty=:specialty AND " + _needs_supervisor(revision="o.workflow_revision") + ") AND NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=o.id AND a.revision=o.workflow_revision AND a.stage='supervisor' AND a.specialty=:specialty AND a.decision='approve')"
+            return "o.status='supervisor' AND NOT EXISTS(SELECT 1 FROM pm_weekly_occurrences pm_owner WHERE pm_owner.order_id=o.id AND " + reviewer_sql("pm_owner") + " IS DISTINCT FROM :viewer) AND EXISTS(SELECT 1 FROM participants p WHERE p.order_id=o.id AND p.specialty=:specialty AND " + _needs_supervisor(revision="o.workflow_revision") + ") AND NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=o.id AND a.revision=o.workflow_revision AND a.stage='supervisor' AND a.specialty=:specialty AND a.decision='approve')"
         if user.role == "head":
             return "o.status='head' AND EXISTS(SELECT 1 FROM participants p WHERE p.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM participants p WHERE p.order_id=o.id AND " + _needs_supervisor(revision="o.workflow_revision") + " AND (NOT EXISTS(SELECT 1 FROM participant_scores s WHERE s.order_id=o.id AND s.revision=o.workflow_revision AND s.person_id=p.person_id AND s.specialty=p.specialty) OR NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=o.id AND a.revision=o.workflow_revision AND a.stage='supervisor' AND a.specialty=p.specialty AND a.decision='approve')))"
         return "1=0"
@@ -310,7 +312,12 @@ OR NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=p.order_id AND a.revisi
                 "grades": grouped("SELECT s.*,u.name AS actor_name FROM participant_scores s JOIN users u ON u.id=s.actor_id JOIN orders o ON o.id=s.order_id AND o.workflow_revision=s.revision WHERE s.order_id IN " + membership + " ORDER BY s.order_id,s.person_id"),
                 "policies": grouped("SELECT gp.* FROM participant_grading_policies gp JOIN orders o ON o.id=gp.order_id AND o.workflow_revision=gp.revision WHERE gp.order_id IN " + membership),
                 "head_grades": grouped("SELECT s.*,u.name AS actor_name FROM participant_head_scores s JOIN users u ON u.id=s.actor_id JOIN orders o ON o.id=s.order_id AND o.workflow_revision=s.revision WHERE s.order_id IN " + membership + " ORDER BY s.order_id,s.person_id"),
-                "occurrences": {row["order_id"]: row for row in c.query("SELECT p.order_id,p.supervisor_id,p.end_utc,p.executed_at,p.submitted_at," + owner_sql("p") + " AS effective_supervisor_id,execution_owner.specialty AS execution_specialty FROM pm_weekly_occurrences p LEFT JOIN users execution_owner ON execution_owner.id=" + owner_sql("p") + " WHERE p.order_id IN " + membership, args)}}
+                "occurrences": {row["order_id"]: row for row in c.query(
+                    "SELECT p.order_id,p.supervisor_id,p.end_utc,p.executed_at,p.submitted_at,"
+                    + reviewer_sql("p") + " AS reviewer_id,execution_owner.id AS effective_supervisor_id,"
+                    "execution_owner.specialty AS execution_specialty FROM pm_weekly_occurrences p "
+                    "JOIN orders o ON o.id=p.order_id LEFT JOIN users execution_owner ON execution_owner.id="
+                    + owner_sql("p") + " WHERE p.order_id IN " + membership, args)}}
 
     def view_batch(self, c, rows, user, *, instant=None):
         data = self._load_views(c, rows)
@@ -380,7 +387,13 @@ OR NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=p.order_id AND a.revisi
         occurrence = data["occurrences"].get(identifier)
         can_edit = user is not None and row["status"] in {"draft", "returned"} and (self.management(user) or user.role == "planner" or user.id in {row["created_by"], row["assignee_id"]} or user.role == "supervisor" and (any(p["specialty"] == user.specialty for p in participants) or assignee and assignee["specialty"] == user.specialty))
         if occurrence:
-            j.update(pmOriginalSupervisorId=occurrence["supervisor_id"], pmEffectiveSupervisorId=occurrence["effective_supervisor_id"], pmExecutionSpecialty=occurrence["execution_specialty"],
+            pending = row["status"] == "supervisor" and bool(occurrence["submitted_at"])
+            j.update(pmOriginalSupervisorId=occurrence["supervisor_id"], pmEffectiveSupervisorId=occurrence["effective_supervisor_id"],
+                     pmExecutionSpecialty=participants[0]["specialty"] if pending and participants else occurrence["execution_specialty"],
+                     pmApprovalReviewerId=occurrence["reviewer_id"] if pending else None,
+                     pmCanDelegateApproval=bool(user and user.active and user.role == "head" and pending
+                                                and not occurrence["reviewer_id"] and len(participants) == 1
+                                                and not approvals and j["pendingSupervisorSpecialties"]),
                      pmCanTransferResponsibility=bool(user and user.active and user.role in {"head", "manager"} and not execution_started(row, occurrence, j, participants, approvals)))
             can_edit = bool(can_edit and user.role == "technician" and row["assignee_id"] == user.id)
             deadline = datetime.fromisoformat(occurrence["end_utc"].replace("Z", "+00:00"))
@@ -393,10 +406,11 @@ OR NOT EXISTS(SELECT 1 FROM approvals a WHERE a.order_id=p.order_id AND a.revisi
             j.update(pmOverdue=overdue, pmOverdueDays=max(1, (clock.astimezone(tehran).date() - deadline.astimezone(tehran).date()).days + 1) if overdue else 0, pmLateExecution=late, pmSubmittedAt=occurrence["submitted_at"], pmExecutedAt=executed, pmExecutionState=state)
         all_graded = bool(participants) and all(any(g["person_id"] == p["person_id"] and g["specialty"] == p["specialty"] for g in grades) and p["specialty"] in approved for p in participants if policies.get(p["person_id"]) != "head-only-v1")
         can_decide = bool(user and (row["status"] == "supervisor" and user.role == "supervisor" and bool(user.specialty) and user.specialty in {p["specialty"] for p in participants if policies.get(p["person_id"]) != "head-only-v1"} and user.specialty not in approved or row["status"] == "head" and user.role == "head" and all_graded))
-        if occurrence and user and user.role == "supervisor" and occurrence["effective_supervisor_id"] != user.id:
+        if occurrence and user and user.role == "supervisor" and occurrence["reviewer_id"] != user.id:
             can_decide = False
         j.update(canEdit=bool(can_edit), canSubmit=bool(can_edit), canDecide=can_decide,
-                 canReviewCorrect=bool(can_decide and user and user.role == "supervisor" and row["status"] == "supervisor"),
+                 canReviewCorrect=bool(can_decide and user and user.role == "supervisor" and row["status"] == "supervisor"
+                                       and (not occurrence or occurrence["effective_supervisor_id"] == user.id)),
                  decisionStage=row["status"] if can_decide else None, decisionSpecialty=user.specialty if can_decide and row["status"] == "supervisor" else None, canCancel=bool(user and self.management(user) and row["status"] not in {"completed", "cancelled"}))
         if detail:
             page, size = self.page_bounds(history_page, history_page_size, maximum=200)

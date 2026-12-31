@@ -136,6 +136,10 @@ const ordersUrl=encode('export const OrderDetail=()=>null,OrderEditor=()=>null;'
 const workUrl=encode('export const PmExecution=()=>null,PmTaskList=()=>null,pmStates={};');
 const apiUrl=encode('const blocked=()=>{throw Error("Inbox render must not call a backend");};export const api=blocked,post=blocked,put=blocked;');
 const inboxImports={'react':resolve('react'),'react/jsx-runtime':resolve('react/jsx-runtime'),'./ui':uiUrl,'./Performance':performanceUrl,'./Catalog':catalogUrl,'./Orders':ordersUrl,'./PmWork':workUrl,'./Time24':encode('export default()=>null;'),'./api':apiUrl,'./JalaliDate':encode('export const JalaliDate=()=>null;'),'./quantities':encode(compile('quantities.ts')),'./pmAlarm':encode(compile('pmAlarm.ts'))};
+inboxImports['./LocationOptions'] = encode(compile('LocationOptions.tsx', { 'react/jsx-runtime': resolve('react/jsx-runtime') }));
+inboxImports['./orderSave'] = encode(compile('orderSave.ts', { './api': apiUrl }));
+inboxImports['./PmRelease'] = encode('export default () => null;');
+inboxImports['./ActivityReport'] = encode('export default () => null;');
 const {default:TechnicianInbox}=await import(encode(compile('TechnicianRegistration.tsx',inboxImports).replace("import './technician-pm.css';",'')));
 const {default:ManagementInbox}=await import(encode(compile('ManagementHome.tsx',inboxImports)));
 test('every inbox mounts personal performance immediately while the personnel report is opened from the head module',()=>{

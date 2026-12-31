@@ -1,5 +1,15 @@
 # Changelog
 
+## R7-OEE.1 — Machine entry and weekly PM reliability
+
+- Enable both the technical head and planner to configure machines and record shifts. Review XLSX downtime reports in the browser. Create matched machines only after confirmation. Transfer consistent time ranges into the chosen shift for review.
+- Save per-machine morning and night presets. Record technical shifts without a waste count. Keep CIP in operating time and preserve unknown quality. Export final machine totals to CSV and open shift details from the report.
+- Keep the correct historical PM form title, batch weekly issue and allow an audited substitute to approve an eligible submission without changing its execution evidence.
+- Fix delayed technician form opening, duplicate refreshes and stale activity totals after approval. Add isolated local browser and PostgreSQL checks.
+- Keep API 8, PostgreSQL core 13, optional OEE 1 and existing runtime dependencies. Add explicit client capability checks to prevent mixing a new UI with the previous backend.
+- Pin the assisted Git update to the reviewed head of my-project/develop and verify the running service and effective settings before switching. No automatic deployment on push.
+
+
 ## R6-PM.3 — Head review and weekly archive
 
 - Retain the R6-PM.2 calendar. Compute eligible visits on demand in Tehran time. Only the technical head can select and confirm a batch. A supervisor change in the weekly preview applies to that visit alone.

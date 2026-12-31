@@ -41,7 +41,7 @@ class ReadinessTests(unittest.TestCase):
         def settings():
             return self.request("GET", "/api/settings", actor="head").payload
         self.assertEqual(settings()["oeeState"], "absent")
-        self.assertEqual(settings()["packageRevision"], 6)
+        self.assertEqual(settings()["packageRevision"], 7)
         self.assertEqual(self.request("GET", "/api/ready").status, 200)
         enable_oee(self.owner, runtime_user=self.services.db.config.user)
         self.assertEqual(settings()["oeeState"], "installed")

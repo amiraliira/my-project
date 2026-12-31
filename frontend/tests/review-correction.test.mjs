@@ -8,6 +8,10 @@ const {createElement:h}=require('react'),{renderToStaticMarkup}=require('react-d
 const encode=source=>'data:text/javascript;base64,'+Buffer.from(source).toString('base64');
 const resolve=name=>pathToFileURL(require.resolve(name)).href;
 function compile(name,imports={}) {
+ if (name === 'Orders.tsx') {
+  imports['./LocationOptions'] = encode(compile('LocationOptions.tsx', { 'react/jsx-runtime': resolve('react/jsx-runtime') }));
+  imports['./orderSave'] = encode(compile('orderSave.ts', { './api': imports['./api'] }));
+ }
  let source=ts.transpileModule(readFileSync(new URL('../src/'+name,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText;
  for(const [name,value] of Object.entries(imports))source=source.replaceAll(JSON.stringify(name),JSON.stringify(value)).replaceAll("'"+name+"'",JSON.stringify(value));
  return source;
@@ -189,7 +193,7 @@ test('ordinary submit and confirmed lost-response recovery hand the authoritativ
  for(const mode of ['success','recovered']){
   const view=reportEditor(mode),submit=view.find('button',node=>node.props.type==='button'&&node.props.className==='button primary');
   submit.props.onClick(reportEvent());await new Promise(resolve=>setImmediate(resolve));
-  assert.deepEqual(view.received,[view.sent],mode);assert.deepEqual(view.actions.slice(-3),['saved','close','submitted'],mode);
+  assert.deepEqual(view.received,[view.sent],mode);assert.deepEqual(view.actions,['saved','close','submitted'],mode);
   assert.equal(reportApi.requests().filter(request=>request.path.endsWith('/submit')).length,1,mode);
   assert.equal(reportApi.requests().filter(request=>request.path.endsWith('/decision')).length,0,'submission must not add grading');
  }
@@ -198,11 +202,16 @@ test('ordinary submit and confirmed lost-response recovery hand the authoritativ
 test('draft, PM assignment and failed submission never request a post-submit review',async()=>{
  for(const assignmentMode of [false,true]){
   const view=reportEditor('success',assignmentMode);await view.find('form').props.onSubmit(reportEvent());
-  assert.deepEqual(view.received,[]);assert.equal(view.actions.filter(action=>action==='close').length,1);
+  assert.deepEqual(view.received,[]);assert.deepEqual(view.actions,['saved','close']);
   assert.equal(reportApi.requests().some(request=>request.path.endsWith('/submit')),false);
  }
  const failed=reportEditor('failed');failed.find('button',node=>node.props.type==='button'&&node.props.className==='button primary').props.onClick(reportEvent());await new Promise(resolve=>setImmediate(resolve));
- assert.deepEqual(failed.received,[]);assert.equal(failed.actions.includes('close'),false);
+ assert.deepEqual(failed.received,[]);assert.deepEqual(failed.actions,['saved']);
+ await failed.find('form').props.onSubmit(reportEvent());
+ const retry = reportApi.requests().at(-1);
+ assert.equal(retry.method, 'PUT');
+ assert.equal(retry.body.version, order.version + 1);
+ assert.deepEqual(failed.actions,['saved','saved','close']);
 });
 
 

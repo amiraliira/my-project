@@ -122,7 +122,7 @@ In a second terminal:
 curl --fail --show-error -H 'Host: 192.168.12.92' -H 'X-Forwarded-Proto: http' -H 'X-Forwarded-For: 127.0.0.1' http://127.0.0.1:5187/api/health
 ```
 
-Expect HTTP 200 JSON with `version: 2.0.0rc13`, `apiVersion: 8`, `schemaVersion: 13`, `packageRevision: 6` and capabilities `pm-year-weeks-v1`, `pm-exact-days-v1`, `personnel-activity-drilldown` and `pm-routing-review`. The Host and forwarded protocol must match `PAK_PUBLIC_URL`. This direct loopback probe supplies the same metadata as the configured local proxy; it does not change Uvicorn's proxy trust.
+Expect HTTP 200 JSON with `version: 2.0.0rc13`, `apiVersion: 8`, `schemaVersion: 13`, `packageRevision: 7` and capabilities `pm-year-weeks-v1`, `pm-exact-days-v1`, `personnel-activity-drilldown` and `pm-routing-review`. The Host and forwarded protocol must match `PAK_PUBLIC_URL`. This direct loopback probe supplies the same metadata as the configured local proxy; it does not change Uvicorn's proxy trust.
 
 ### Readiness and runtime state
 

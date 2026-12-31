@@ -17,6 +17,7 @@ from .security import COOKIE, require
 from .permissions import CHIEFS, PM_PROPOSERS, PERSONNEL_ADMINISTRATORS
 
 CAPABILITIES = (
+    "oee-machine-entry-v1", "pm-substitute-approval-v1",
     "pm-manual-weekly-release-v1", "pm-completed-week-archive-v1", "pm-company-calendar-48-v1", "pm-year-weeks-v1", "pm-exact-days-v1",
     "personnel-activity-drilldown", "pm-routing-review", "maintenance-locations-v1",
     "work-categories-v1", "activity-reporting-v1",
@@ -348,13 +349,14 @@ class Api:
             r.query.get("from"), r.query.get("to"), r.query.get("hall"), r.query.get("line"),
             r.integer("page"), r.integer("pageSize")), roles=("head", "manager", "planner", "supervisor", "technician"), registration=True)
         add("GET", "/api/oee/lines", lambda r,u: s.oee.lines(u,**self.page(r)), roles=("planner","head"))
-        add("POST", "/api/oee/lines", lambda r,u: s.oee.save_line(u,r.json()), roles=("planner",))
-        add("PUT", "/api/oee/lines/{id}", lambda r,u,id: s.oee.save_line(u,r.json(),id), roles=("planner",))
+        add("POST", "/api/oee/lines", lambda r,u: s.oee.save_line(u,r.json()), roles=("planner","head"))
+        add("POST", "/api/oee/lines/import", lambda r,u: s.oee.import_lines(u,r.json()), roles=("planner","head"))
+        add("PUT", "/api/oee/lines/{id}", lambda r,u,id: s.oee.save_line(u,r.json(),id), roles=("planner","head"))
         add("GET", "/api/oee/day", lambda r,u: s.oee.day(u,r.query.get("lineId"),r.query.get("date")), roles=("planner","head"))
         add("POST", "/api/oee/preview", lambda r,u: s.oee.preview(u,r.json()), roles=("planner","head"))
-        add("POST", "/api/oee/sheets", lambda r,u: s.oee.save_sheet(u,r.json()), roles=("planner",))
+        add("POST", "/api/oee/sheets", lambda r,u: s.oee.save_sheet(u,r.json()), roles=("planner","head"))
         add("GET", "/api/oee/sheets/{id}/history", lambda r,u,id: s.oee.history(u,id,r.integer("page"),r.integer("pageSize")), roles=("planner","head"))
-        add("GET", "/api/oee/report", lambda r,u: s.oee.report(u,r.query.get("from"),r.query.get("to"),r.query.get("lineId"),r.integer("page"),r.integer("pageSize")), roles=("planner","head"))
+        add("GET", "/api/oee/report", lambda r,u: s.oee.report(u,r.query.get("from"),r.query.get("to"),r.query.get("lineId"),r.integer("page"),r.integer("pageSize"),summary=r.query.get("view")=="summary"), roles=("planner","head"))
         for kind, method in (("assets", s.master.save_asset), ("parts", s.master.save_part)):
             add("POST", "/api/" + kind, lambda r, u, method=method: method(u, r.json()), roles=management)
             add("PUT", "/api/" + kind + "/{id}", lambda r, u, id, method=method: method(u, r.json(), id), roles=management)

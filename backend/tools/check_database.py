@@ -16,7 +16,7 @@ from pak_maintenance.oee_status import (
 
 EXIT_CODES = {'ready':0,'oee-missing':2,'oee-partial':3,'oee-permissions':4}
 NEXT_STEPS = {
-    'ready': 'Database and OEE checks passed. Use a planner account to configure lines and enter daily sheets; head can view results.',
+    'ready': 'Database and OEE checks passed. The planner or technical head can configure lines and enter daily sheets.',
     'core-upgrade-required': 'The connected database uses an earlier supported core schema. Follow the explicit upgrade in backend/schema/README.md after a verified backup. Existing OEE version-1 data is preserved; do not reinstall it.',
     'core-invalid': 'Use backend/schema/README.md to inspect the actual core contract. Do not change a marker or initialize a replacement database.',
     'runtime-privileged': 'Use the limited runtime login from the selected private file. Inspect overrides/role ownership; do not weaken the startup guard.',
@@ -114,7 +114,7 @@ def main(argv=None):
         print('[INFO] OEE status: '+report['oee']['status'])
         print('[INFO] Status: '+report['status'])
         if report['status']=='ready' and report['oee'].get('activeLineCount')==0:
-            print('[INFO] OEE is installed but has no active lines. A planner must define/activate a line before daily entry.')
+            print('[INFO] OEE is installed but has no active lines. The planner or technical head must define or activate a line before daily entry.')
         print('[NEXT] '+report['nextStep'])
         print('[INFO] Read-only diagnosis completed; no data, roles or schema were changed. Use --json for guard and privilege details.')
     return exit_code(report)

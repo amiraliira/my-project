@@ -111,6 +111,11 @@ class ReviewCorrectionMixin:
             if not self.can_decide(c, row, user):
                 raise ApiError(403, "این گزارش در نوبت بررسی شما نیست یا تخصص شما قبلاً تأیید شده است.")
 
+            if row["type"] == "PM":
+                from .pm_responsibility import effective_owner
+                owner = effective_owner(c, row["id"])
+                if owner is not None and owner != user.id:
+                    raise ApiError(403, "جانشین تأیید فقط مجاز به بررسی و تأیید برگه است.")
             previous_revision = row["workflow_revision"]
             lock = "" if c.is_sqlite else " FOR SHARE OF u"
             people = c.query("SELECT p.person_id,p.minutes,p.specialty,u.role,u.active,u.specialty AS current_specialty,"

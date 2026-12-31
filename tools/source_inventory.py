@@ -74,6 +74,16 @@ def required_contract_files(release):
                          'backend/tests/test_data_continuity.py', 'backend/tests/test_operational_status.py',
                          'frontend/src/operationalStatus.ts', 'frontend/src/OeeAssets.ts',
                          'frontend/src/PmPlanResponsibility.tsx'})
+    if 'oee-machine-entry-v1' in release.get('requiredCapabilities', ()):
+        required.update({'backend/src/pak_maintenance/oee_service.py',
+                         'backend/src/pak_maintenance/oee_metrics.py', 'backend/tests/test_oee_service.py',
+                         'frontend/src/OeeWorkspace.tsx', 'frontend/src/OeeWorkbookPanel.tsx',
+                         'frontend/src/OeeMachineTable.tsx', 'frontend/src/oeeWorkbook.ts',
+                         'frontend/src/oee-workspace.css', 'frontend/tests/oee-workbook.browser.cjs',
+                         'frontend/tests/oee-workbook-fixture.cjs'})
+    if 'pm-substitute-approval-v1' in release.get('requiredCapabilities', ()):
+        required.update({'backend/src/pak_maintenance/pm_responsibility.py',
+                         'backend/tests/test_pm_responsibility.py','frontend/src/PmResponsibility.tsx'})
     return required
 
 

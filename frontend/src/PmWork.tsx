@@ -17,7 +17,7 @@ export const pmStates:Record<string,string>={'unassigned':'در انتظار ت�
 interface PmTaskPage extends PageResult<WorkOrder>{counts?:{pending:number;current:number;submitted:number;completed:number;overdue:number;total:number;unassignedOverdue?:number;assignedOverdue?:number;lateExecuted?:number};}
 export function PmTaskList({context,initialOverdue=false}:{context:PageProps;initialOverdue?:boolean}) {
  const [page,setPage]=useState(1),[overdue,setOverdue]=useState(initialOverdue),[view,setView]=useState('pending'),[detail,setDetail]=useState(''),[assignment,setAssignment]=useState<WorkOrder|null>(null),[full,setFull]=useState<WorkOrder|null>(null),[error,setError]=useState(''),[editorBusy,setEditorBusy]=useState(false);
- const [responsibility,setResponsibility]=useState('');
+ const [responsibility,setResponsibility]=useState<{id:string;approvalOnly:boolean}|null>(null);
  const tasks=useResource<PmTaskPage>('/pm/tasks?'+new URLSearchParams({page:String(page),pageSize:'25',overdue:String(overdue),view}),emptyPage(),5000);
  const previousCounts=useRef<NonNullable<PmTaskPage['counts']>>({pending:0,current:0,submitted:0,completed:0,overdue:0,total:0});if(tasks.data.counts)previousCounts.current=tasks.data.counts;const counts=previousCounts.current;
  useEffect(()=>{if(!tasks.loading&&!tasks.error&&tasks.updatedAt&&tasks.data.page===page){const lastPage=Math.max(1,tasks.data.totalPages);if(page>lastPage)setPage(lastPage);}},[tasks.loading,tasks.error,tasks.updatedAt,tasks.data.page,tasks.data.totalPages,page]);
@@ -27,8 +27,16 @@ export function PmTaskList({context,initialOverdue=false}:{context:PageProps;ini
  async function assign(order:WorkOrder){setError('');setOpeningAssignment(order.id);try{const result=await assignmentRequest.current.run(signal=>api<WorkOrder>('/orders/'+order.id,{signal}));if(result.current){setAssignment(result.value);setOpeningAssignment('');}}catch(e){setError(errorText(e));setOpeningAssignment('');}}
  return <section className="panel management-card pm-management-inbox"><div className="management-section-heading"><h2><Icon name="orders" size={20}/>پیگیری بازدیدها</h2><span>{num(tasks.data.total,0)} برگه</span></div>
   {counts.overdue>0&&<div className="pm-overdue-alarm" role="alert"><Icon name="warning" size={23}/><div><b>هشدار: {num(counts.overdue,0)} برگهٔ PM عقب‌افتاده</b><p>مهلت انجام گذشته و گزارش کار هنوز ارسال نشده یا برای اصلاح برگشته است.</p>{counts.unassignedOverdue!==undefined&&counts.assignedOverdue!==undefined&&<p>{num(counts.unassignedOverdue,0)} برگه بدون تخصیص مجری · {num(counts.assignedOverdue,0)} برگه تخصیص‌یافته در انتظار انجام یا اصلاح</p>}</div><button type="button" className="button secondary small" onClick={()=>{setOverdue(true);setView('pending');setPage(1);}}>دیدن برگه‌های عقب‌افتاده</button></div>}
-  <div className="toolbar"><select aria-label="وضعیت برگه‌های PM" value={view} onChange={event=>{setView(event.target.value);setOverdue(false);setPage(1);}}><option value="pending">در انتظار تخصیص یا انجام ({num(counts.pending,0)})</option><option value="current">در مهلت انجام ({num(counts.current,0)})</option><option value="submitted">گزارش ارسال‌شده ({num(counts.submitted,0)})</option><option value="completed">تأیید یا لغوشده ({num(counts.completed,0)})</option><option value="all">همهٔ برگه‌ها و سوابق ({num(counts.total,0)})</option></select>{view==='pending'&&<label className="checkbox"><input type="checkbox" checked={overdue} onChange={e=>{setOverdue(e.target.checked);setPage(1);}}/>فقط عقب‌افتاده‌ها</label>}<button className="button ghost small" onClick={tasks.reload}>تازه‌سازی</button></div>
-  <p className="pm-inbox-guidance">{view==='current'?'برگه‌های باز به ترتیب پایان مهلت نمایش داده می‌شوند.':'برگه‌های باز تا ثبت نتیجه در کارتابل می‌مانند.'}</p><ErrorBox text={tasks.error||error} retry={tasks.reload}/>
+  <div className="toolbar"><select aria-label="وضعیت برگه‌های PM" value={view} onChange={event=>{setView(event.target.value);setOverdue(false);setPage(1);}}>
+   <option value="pending">در انتظار تخصیص یا انجام ({num(counts.pending,0)})</option>
+   <option value="current">در مهلت انجام ({num(counts.current,0)})</option>
+   <option value="submitted">گزارش ارسال‌شده ({num(counts.submitted,0)})</option>
+   {context.user.role==='head'&&
+   <option value="needs-reviewer">نیازمند جانشین تأیید</option>}
+   <option value="completed">تأیید یا لغوشده ({num(counts.completed,0)})</option>
+   <option value="all">همهٔ برگه‌ها و سوابق ({num(counts.total,0)})</option>
+  </select>{view==='pending'&&<label className="checkbox"><input type="checkbox" checked={overdue} onChange={e=>{setOverdue(e.target.checked);setPage(1);}}/>فقط عقب‌افتاده‌ها</label>}<button className="button ghost small" onClick={tasks.reload}>تازه‌سازی</button></div>
+  <p className="pm-inbox-guidance">{view==='needs-reviewer'?'سرپرست مسئول دیگر مجاز به تأیید این گزارش‌ها نیست. برای هر گزارش، جانشینی از واحد مجری تعیین کنید.':view==='current'?'برگه‌های باز به ترتیب پایان مهلت نمایش داده می‌شوند.':'برگه‌های باز تا ثبت نتیجه در کارتابل می‌مانند.'}</p><ErrorBox text={tasks.error||error} retry={tasks.reload}/>
   {tasks.loading && !tasks.data.items.length ? <Loading/> : tasks.data.items.map(order => {
    const late = pmIsOverdue(order);
    const person = order.participants[0]?.personName || order.assigneeName;
@@ -51,15 +59,21 @@ export function PmTaskList({context,initialOverdue=false}:{context:PageProps;ini
      {late && <p className="pm-management-late-hint">{order.assigneeId ? 'مهلت ثبت نتیجه گذشته است.' : 'مهلت تخصیص مجری گذشته است.'}
       {order.pmOverdueDays!==undefined && order.pmOverdueDays>0 && ' · '+num(order.pmOverdueDays,0)+' روز تأخیر'}</p>}
      {order.pmLateExecution && <p className="pm-management-late-hint">انجام کار پس از مهلت ثبت شده است.</p>}
+     {context.user.role==='supervisor'&&order.status==='supervisor'&&order.pmApprovalReviewerId===context.user.id&&order.pmEffectiveSupervisorId!==context.user.id&&
+       <p className="pm-section-note">جانشین تأیید این گزارش هستید. فقط نمره‌گذاری و تأیید مجاز است.</p>}
     </div>
     <div className="button-row">
      {canAssign && <button className="button primary small" disabled={openingAssignment===order.id} aria-busy={openingAssignment===order.id} onClick={()=>void assign(order)}>{order.assigneeId?'تغییر مجری':'تخصیص مجری'}</button>}
      <button className="button secondary small" onClick={()=>setDetail(order.id)}>برگه و سابقه</button>
-     {mayTransferPmResponsibility(context.user.role) && order.pmCanTransferResponsibility && <button className="button secondary small" onClick={()=>setResponsibility(order.id)}>اصلاح مسئول برگه</button>}
+     {mayTransferPmResponsibility(context.user.role) && order.status==='draft' && order.pmCanTransferResponsibility && <button className="button secondary small" onClick={()=>setResponsibility({id:order.id,approvalOnly:false})}>اصلاح مسئول برگه</button>}
+     {context.user.role==='head'&&order.status==='supervisor'&&order.pmCanDelegateApproval===true&&
+       <button type="button" className="button secondary small" onClick={()=>setResponsibility({id:order.id,approvalOnly:true})}>تعیین جانشین تأیید</button>}
     </div>
    </article>;
   })}
-  {!tasks.loading&&!tasks.error&&!tasks.data.total&&<p className="muted">{overdue?'برگهٔ عقب‌افتاده‌ای در حوزهٔ شما نیست.':view==='current'?'در مهلت جاری برگه‌ای برای انجام ندارید.':view==='pending'?'برگه‌ای در انتظار تخصیص یا انجام نیست. برای دیدن برگه‌های ارسال‌شده و سوابق، وضعیت فهرست را تغییر دهید.':'در این وضعیت برگه‌ای وجود ندارد.'}</p>}<PageControls page={page} total={tasks.data.total} change={setPage} busy={tasks.loading}/>{responsibility&&<PmResponsibility id={responsibility} context={context} close={()=>setResponsibility('')} saved={tasks.reload}/>} {assignment&&<Assignment key={assignment.id+':'+assignment.version} order={assignment} context={context} close={()=>setAssignment(null)} saved={tasks.reload}/>} {detail&&!full&&<OrderDetail id={detail} context={context} close={close} changed={tasks.reload} edit={setFull}/>} {full&&<Modal title="ثبت اجرای برگه اصلی" wide locked={editorBusy} close={()=>setFull(null)}><PmExecution order={full} onBusy={setEditorBusy} context={context} saved={tasks.reload} reset={()=>{setFull(null);setDetail('');}}/></Modal>}</section>;
+  {!tasks.loading&&!tasks.error&&!tasks.data.total&&<p className="muted">{overdue?'برگهٔ عقب‌افتاده‌ای در حوزهٔ شما نیست.':view==='current'?'در مهلت جاری برگه‌ای برای انجام ندارید.':view==='pending'?'برگه‌ای در انتظار تخصیص یا انجام نیست. برای دیدن برگه‌های ارسال‌شده و سوابق، وضعیت فهرست را تغییر دهید.':'در این وضعیت برگه‌ای وجود ندارد.'}</p>}<PageControls page={page} total={tasks.data.total} change={setPage} busy={tasks.loading}/>
+  {responsibility&&<PmResponsibility {...responsibility} context={context} close={()=>setResponsibility(null)} saved={tasks.reload}/>}
+  {assignment&&<Assignment key={assignment.id+':'+assignment.version} order={assignment} context={context} close={()=>setAssignment(null)} saved={tasks.reload}/>} {detail&&!full&&<OrderDetail id={detail} context={context} close={close} changed={tasks.reload} edit={setFull}/>} {full&&<Modal title="ثبت اجرای برگه اصلی" wide locked={editorBusy} close={()=>setFull(null)}><PmExecution order={full} onBusy={setEditorBusy} context={context} saved={tasks.reload} reset={()=>{setFull(null);setDetail('');}}/></Modal>}</section>;
 }
 function Assignment({order,context,close,saved}:{order:WorkOrder;context:PageProps;close:()=>void;saved:()=>void}){
  const [person,setPerson]=useState(order.assigneeId||''),[busy,setBusy]=useState(false),[error,setError]=useState('');

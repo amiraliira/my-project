@@ -11,12 +11,53 @@ from .common import ApiError,audit,now,dumps,loads
 from . import pm_calendar as cal,pm_form_info as info,pm_schedule as schedule
 from .pm_template_lifecycle import TemplateLifecycleMixin
 from .pm_governance import PmGovernanceMixin
-from .pm_responsibility import ELIGIBLE_PM_OWNER, PmResponsibilityMixin, effective_owner, owner_sql
+from .pm_responsibility import ELIGIBLE_PM_OWNER, PmResponsibilityMixin, effective_owner, owner_sql, reviewer_sql, needs_reviewer_sql
 from .permissions import CHIEFS
 
 
 def dump(value): return dumps(value)
 def parse(value): return loads(value) if isinstance(value,str) else deepcopy(value)
+
+
+def first_pending_month(c, row, plan, current, *, due_by=None):
+    """Find the first unsettled month with one occurrence read per plan.
+
+    An edit checks only visits due now. Cursor advancement must also retain
+    unissued visits later this month. Both use the same immutable slot keys.
+    """
+    cursor = row["cursor_month"]
+    if cursor > current:
+        return cursor
+    issued = {
+        (i["persian_year"], i["month"], i["week"])
+        for i in c.query(
+            "SELECT persian_year,month,week FROM pm_weekly_occurrences "
+            "WHERE plan_id=:p AND persian_year BETWEEN :first AND :last",
+            dict(p=row["id"], first=cursor // 100, last=current // 100),
+        )
+    }
+    return pending_month_from_slots(row, plan, current, issued, due_by=due_by)
+
+
+def pending_month_from_slots(row, plan, current, issued, *, due_by=None):
+    """Scan only this plan's immutable slots, optionally prefetched for a batch."""
+    cursor = row["cursor_month"]
+    effective = cal.parse_utc(plan["effectiveFromUtc"])
+    activation = date.fromisoformat(row["start_date"])
+    while cursor <= current:
+        year, month = divmod(cursor, 100)
+        for visit in schedule.windows_for_month(plan, year, month):
+            start = visit.utc_window()[0]
+            if visit.start_date < activation or start < effective:
+                continue
+            if due_by is not None and start > due_by:
+                continue
+            if (year, month, visit.slot.ordinal) not in issued:
+                return cursor
+        cursor = cal.next_month(cursor)
+    return cursor
+
+
 def chief(user): return user.active and user.role in CHIEFS
 def require_chief(user):
     if not chief(user): raise ApiError(403,"تأیید و انتشار تغییر فعالیت و زمان‌بندی فقط با رئیس است.")
@@ -263,8 +304,11 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
         page,size,offset=bounds(page,size);instant=instant or datetime.now(timezone.utc)
         current = "o.status IN ('draft','returned') AND p.start_utc<=:now AND p.end_utc>:now"
         states={None:"","":"","all":"","pending":" AND o.status IN ('draft','returned')","current":" AND "+current,"submitted":" AND o.status NOT IN ('draft','returned','completed','cancelled')","completed":" AND o.status IN ('completed','cancelled')"}
+        if view == "needs-reviewer":
+            require_chief(user)
+            states[view] = " AND " + needs_reviewer_sql()
         if view not in states:raise ApiError(400,"نمای برگه‌های PM نامعتبر است.")
-        scope="1=1" if user.role in ("head","manager","admin","planner") else owner_sql("p")+"=:viewer" if user.role=="supervisor" else "o.assignee_id=:viewer"
+        scope="1=1" if user.role in ("head","manager","admin","planner") else reviewer_sql("p")+"=:viewer" if user.role=="supervisor" else "o.assignee_id=:viewer"
         from_sql=" FROM pm_weekly_occurrences p JOIN orders o ON o.id=p.order_id";where=" WHERE "+scope
         params=dict(viewer=user.id,now=cal.utc_text(instant),size=size,offset=offset)
         with self.db.transaction(write=False) as c:
@@ -272,6 +316,8 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
             counts=dict(total=row["total"],pending=row["pending"],current=row["in_window"],submitted=row["submitted"],completed=row["completed"],overdue=row["overdue"],unassignedOverdue=row["unassigned_overdue"],assignedOverdue=row["assigned_overdue"],lateExecuted=row["late_executed"])
             if overdue:
                 total = counts["overdue"] if view in (None, "", "all", "pending") else 0
+            elif view == "needs-reviewer":
+                total = c.scalar("SELECT COUNT(*)"+from_sql+where+states[view],params)
             else:
                 total = counts["total"] if view in (None, "", "all") else counts[view]
             filter=where+states[view]+(" AND p.end_utc<=:now AND o.status IN ('draft','returned')" if overdue else "")
@@ -357,16 +403,8 @@ class PmService(TemplateLifecycleMixin, PmGovernanceMixin, PmResponsibilityMixin
         if len(rows) > 25:
             pending(any(row["eligible_owner"] is None for row in rows))
         for row in rows:
-            p=parse(row["body"]);cursor=row["cursor_month"];activation=date.fromisoformat(row["start_date"]);effective=cal.parse_utc(p["effectiveFromUtc"])
-            for _ in range(24):
-                if cursor>current:break
-                for window in schedule.windows_for_month(p,cursor//100,cursor%100):
-                    slot = window.slot
-                    start,_=window.utc_window()
-                    if window.start_date<activation or start<effective or start>instant:continue
-                    if not c.scalar("SELECT COUNT(*) FROM pm_weekly_occurrences WHERE plan_id=:id AND persian_year=:year AND month=:month AND week=:week",dict(id=row["id"],year=window.persian_year,month=slot.month,week=slot.ordinal)):pending(row["eligible_owner"] is None)
-                cursor=cal.next_month(cursor)
-            if cursor<=current:pending(row["eligible_owner"] is None)
+            if first_pending_month(c, row, parse(row["body"]), current, due_by=instant) <= current:
+                pending(row["eligible_owner"] is None)
 
     def edit_plan(self,user,id,input,instant=None):
         require_chief(user);why=reason(input);start=validate_date(text(input,"startDate",10),"شروع برنامه");requested_asset=text(input,"assetId",100);owner=text(input,"supervisorId",100)
