@@ -14,7 +14,9 @@ from pak_maintenance.common import ApiError,User
 from pg_test_support import fresh_database
 from pak_maintenance.database import Database
 from pak_maintenance.work_service import WorkService
-from pak_maintenance.pm_service import PmService,dump,parse
+from pak_maintenance.pm_service import dump,parse
+from pm_legacy_fixture import FixturePmService as PmService
+from pm_test_issue import release_week
 from pak_maintenance.pm_registry import PmRegistry
 from pak_maintenance.pm_setup import PmSetupService
 from pak_maintenance import pm_calendar as cal,pm_form_info as info
@@ -177,9 +179,12 @@ class PmTests(unittest.TestCase):
         t=self.custom();p=self.pm.edit_plan(self.users["head"],t["planId"],dict(version=1,reason="تطبیق قطعی",assetId="a1",supervisorId="sm",startDate="2026-09-23",slots=[dict(month=7,week=1)],active=False,mappingConfirmed=True),INSTANT)
         payload=dict(requestKey=str(uuid4()),reason="راه اندازی مصوب",startDate="2026-09-23",plans=[dict(id=p["id"],version=p["version"])])
         result=self.setup.activate(self.users["head"],payload,INSTANT)
-        self.assertEqual((result["activated"],result["generated"]),(1,1))
+        self.assertEqual((result["activated"],result["generated"]),(1,0))
+        self.assertFalse(result["workerEnabled"])
         replay=self.setup.activate(self.users["head"],payload,INSTANT+timedelta(days=8))
         self.assertEqual((replay["alreadyApplied"],replay["generated"]),(1,0))
+        self.assertIsNone(self.order_id())
+        self.assertEqual(release_week(self.db, self.users["head"], 1405, 7, 1, INSTANT), 1)
         payload["reason"]="تغییر انتخاب"
         with self.assertRaises(ApiError):self.setup.activate(self.users["head"],payload,INSTANT)
         payload["requestKey"]=str(uuid4());payload["includePast"]=False

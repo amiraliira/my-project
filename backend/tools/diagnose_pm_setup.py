@@ -68,6 +68,7 @@ def _details(item, template, assets, similar):
 
 def diagnose(database, scheduling_enabled, *, periods=False, instant=None):
     from pak_maintenance.pm_form_info import period
+    from pak_maintenance.pm_schedule import rule_weeks
     from pak_maintenance.pm_service import parse
     from pak_maintenance.pm_setup import PmSetupService
 
@@ -103,9 +104,12 @@ def diagnose(database, scheduling_enabled, *, periods=False, instant=None):
                 if not item["ready"]:
                     report["blocked"].append({**ref, **_details(item, template, assets, similar)})
                 if periods:
-                    days, rule = period(template).interval_days, item["recurrence"]
-                    if days and (rule.get("unit") != "day" or rule.get("interval") != days):
-                        report["periodReview"].append(dict(**ref, sourceDays=days,
+                    source, rule = period(template), item["recurrence"]
+                    days, weeks = source.interval_days, source.interval_weeks
+                    same = (rule_weeks(rule) == weeks if weeks is not None else
+                            rule.get("unit") == "day" and rule.get("interval") == days)
+                    if days and not same:
+                        report["periodReview"].append(dict(**ref, sourceDays=days, companyWeeks=weeks,
                             currentUnit=rule.get("unit", "annual-slots"), currentInterval=rule.get("interval")))
         return report
 
@@ -116,7 +120,7 @@ def show(report):
           f"آمادهٔ راه‌اندازی {counts['ready']} | نیازمند تنظیم {counts['needsReview']} | "
           f"صادرشده {counts['issued']}")
     if not report["workerEnabled"]:
-        print("صدور خودکار در تنظیمات انتخاب‌شده خاموش است.")
+        print("صدور برگه‌های هفتگی با تأیید رئیس در «صدور هفتگی PM» انجام می‌شود.")
     for row in report["blocked"]:
         print(f"\n{row['title']} | {row['hall']} | {row['specialty']} | {row['planId']}")
         for reason in row["blockedReasons"]:
@@ -130,12 +134,13 @@ def show(report):
         for action in row["actions"]:
             print("  ←", action)
     if "periodReview" in report:
-        print(f"\nتفاوت دورهٔ روزانهٔ منبع با تنظیم فعلی برای بررسی ({len(report['periodReview'])} برگه)")
+        print(f"\nمقایسهٔ عنوان روزانهٔ برگه با دورهٔ کاری ۴۸ هفته‌ای ({len(report['periodReview'])} برگه برای بررسی)")
         print("این تفاوت لزوماً مانع فعال‌سازی نیست. تصمیم قبلی رئیس و شرط ساعت کارکرد را بررسی کنید.")
         for row in report["periodReview"]:
             unit = {"week": "هفته", "month": "ماه", "day": "روز"}.get(row["currentUnit"])
             rule = f"{row['currentInterval']} {unit}" if unit else "هفته‌های تقویم سالانه"
-            print(f"  {row['title']} | {row['hall']} | {row['planId']} | منبع {row['sourceDays']} روز | تنظیم فعلی {rule}")
+            alias = f" ({row['companyWeeks']} هفتهٔ کاری)" if row.get("companyWeeks") else " (روز دقیق)"
+            print(f"  {row['title']} | {row['hall']} | {row['planId']} | منبع {row['sourceDays']} روز{alias} | تنظیم فعلی {rule}")
 
 
 def main(argv=None):

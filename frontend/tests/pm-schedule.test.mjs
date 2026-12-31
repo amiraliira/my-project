@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 const ts=createRequire(import.meta.url)('typescript');
 const code=ts.transpileModule(readFileSync(new URL('../src/pmSchedule.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
-const {recurrenceSlots,recurrenceLabel,initialRecurrence,formPeriodGroup,validRule,toggleWeek,weekStart,firstWeekOnOrAfter,hasManualWeeks}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const {recurrenceSlots,recurrenceLabel,initialRecurrence,formPeriodGroup,validRule,toggleWeek,weekStart,firstWeekOnOrAfter,hasManualWeeks,periodChoice,periodChoices,changePeriod,weekNumber,calendarSlot,calendarWeeks}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const monthly={mode:'source-period',unit:'month',interval:10,anchorYear:1405,anchorMonth:7,week:2,meterPolicy:'calendar-only'};
 test('ten-month preview continues across Persian years from its first due month',()=>{
  assert.deepEqual(recurrenceSlots(monthly,[],1404),[]);
@@ -47,14 +47,14 @@ test('initial form period suggestion never replaces source calendar or approved 
  assert.deepEqual(initialRecurrence({...base,recurrence:monthly},'2026-10-05'),monthly);
  assert.deepEqual(initialRecurrence({...base,sourcePeriodSuggestion:null},'2026-10-05'),{mode:'annual-slots'});
  assert.deepEqual(initialRecurrence({...base,sourcePeriodSuggestion:{unit:'day',interval:45}},'2026-10-05'),
-   {mode:'source-period',unit:'day',interval:45,anchorDate:base.startDate,meterPolicy:'calendar-only'});
+   {mode:'source-period',unit:'week',interval:6,...firstWeekOnOrAfter('2026-10-05'),meterPolicy:'calendar-only'});
  assert.deepEqual(initialRecurrence({...base,slots:[{month:1,week:2}],sourcePeriodSuggestion:{unit:'day',interval:15}},'2026-10-05'),{mode:'annual-slots'});
 });
 test('form groups retain distinct day, month and year intervals',()=>{
  const fifteen=formPeriodGroup({periodClass:'day-interval',intervalDays:15}),fortyFive=formPeriodGroup({periodClass:'day-interval',intervalDays:45});
- assert.notEqual(fifteen.key,fortyFive.key);assert.equal(fifteen.label,'هر ۱۵ روز');assert.equal(fortyFive.label,'هر ۴۵ روز');
+ assert.notEqual(fifteen.key,fortyFive.key);assert.match(fifteen.label,/۱۵ روزه/);assert.match(fortyFive.label,/۴۵ روزه/);
  const four=formPeriodGroup({periodClass:'other-monthly',intervalMonths:4}),seven=formPeriodGroup({periodClass:'other-monthly',intervalMonths:7});
- assert.notEqual(four.key,seven.key);assert.equal(four.label,'هر ۴ ماه');assert.equal(seven.label,'هر ۷ ماه');
+ assert.notEqual(four.key,seven.key);assert.equal(four.label,'چهارماهه');assert.equal(seven.label,'هفت‌ماهه');
  assert.equal(formPeriodGroup({periodClass:'other-monthly',intervalMonths:18}).label,'هر ۱۸ ماه');
  assert.equal(formPeriodGroup({periodClass:'multi-year',intervalMonths:120}).label,'هر ۱۰ سال');
  assert.equal(formPeriodGroup({periodClass:'monthly',intervalMonths:1,period:'ماهانه / ۴۰۰ ساعت'}).label,'ماهانه');
@@ -63,7 +63,7 @@ test('form groups retain distinct day, month and year intervals',()=>{
 
 test('day rules use Tehran calendar dates across Persian month ends and leap years',()=>{
  const day={mode:'source-period',unit:'day',interval:15,anchorDate:'2026-03-21',meterPolicy:'calendar-only'};
- assert.equal(recurrenceLabel(day),'هر ۱۵ روز');
+ assert.equal(recurrenceLabel(day),'هر ۱۵ روز تقویمی');
  assert.equal(weekStart(1405,7,1),'2026-09-26');
  assert.deepEqual(recurrenceSlots(day,[],1405).slice(0,3),[
   {month:1,week:1,day:1,startDate:'2026-03-21'},
@@ -136,4 +136,54 @@ test('custom three-week templates are distinguished from weekly inspections',()=
  const custom=formPeriodGroup({periodClass:'weekly',period:'هر ۳ هفته'});
  assert.equal(custom.label,'هر ۳ هفته');
  assert.notEqual(custom.key,formPeriodGroup({periodClass:'weekly'}).key);
+});
+
+test('each company preset repeats from its assigned week across year boundaries',()=>{
+ const anchor={...monthly,anchorMonth:12,week:4};
+ const keys=periodChoices.map(([id])=>id);
+ for(const key of ['week:1','week:2','week:6',...Array.from({length:12},(_,i)=>'month:'+(i+1))]){
+  assert.ok(keys.includes(key),key);
+  const rule=changePeriod(anchor,key,'2026-03-21');
+  assert.equal(periodChoice(rule),key);
+  const actual=[];
+  for(let y=1405;y<1409;y++)for(const s of recurrenceSlots(rule,[],y))actual.push((y-1405)*48+weekNumber(s.month,s.week));
+  const step=calendarWeeks(rule);
+  assert.deepEqual(actual,Array.from({length:1+Math.floor(144/step)},(_,i)=>48+i*step));
+ }
+ assert.ok(!keys.includes('day:15')&&!keys.includes('day:45'));
+});
+
+test('nominal day labels and company weeks agree while exact custom days stay separate',()=>{
+ for(const [days,weeks] of [[15,2],[30,4],[45,6],[60,8],[90,12]]){
+  const source={unit:'day',interval:days};
+  const rule=initialRecurrence({slots:[],sourcePeriodSuggestion:source},'2026-03-21');
+  assert.equal(calendarWeeks(rule),weeks);
+  assert.equal(recurrenceSlots(rule,[],1405).length,48/weeks);
+  assert.deepEqual(formPeriodGroup({intervalDays:days}),formPeriodGroup({intervalWeeks:weeks}));
+ }
+ for(const interval of [20,150]){
+  const rule=initialRecurrence({slots:[],sourcePeriodSuggestion:{unit:'day',interval}},'2026-03-21');
+  assert.equal(rule.unit,'day');assert.equal(calendarWeeks(rule),undefined);
+ }
+});
+
+test('saved exact dates survive opening, switching cadence keeps overrides and deliberate anchor',()=>{
+ const overrides=[{year:1406,month:2,week:1,selected:false}];
+ const old={mode:'source-period',unit:'day',interval:15,anchorDate:'2026-03-28',overrides};
+ const initial=initialRecurrence({slots:[],recurrence:old,sourcePeriodSuggestion:{unit:'week',interval:2}},'2026-12-10');
+ assert.deepEqual(initial,old);assert.equal(periodChoice(initial),'custom');
+ const changed=changePeriod(initial,'week:2','2026-12-10');
+ assert.equal(changed.week,2);assert.equal(changed.anchorMonth,1);assert.equal(changed.anchorYear,1405);
+ assert.deepEqual(changed.overrides,overrides);
+ assert.deepEqual(changePeriod(changed,'manual','2026-12-10').overrides,overrides);
+ assert.equal(old.unit,'day');
+});
+
+test('issued dates supersede weekly patterns and explicitly empty due calendars stay empty',()=>{
+ const slots=[{month:1,week:1},{month:1,week:2}];
+ const issued={month:1,week:2,startDate:'2026-03-25',issued:true};
+ assert.equal(calendarSlot({slots,dueSlots:[]},1,1),undefined);
+ assert.equal(calendarSlot({slots,dueSlots:[issued]},1,1),undefined);
+ assert.deepEqual(calendarSlot({slots,dueSlots:[issued]},1,2),issued);
+ assert.deepEqual(calendarSlot({slots},1,1),slots[0]);
 });

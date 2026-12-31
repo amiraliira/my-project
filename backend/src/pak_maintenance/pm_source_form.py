@@ -1,15 +1,17 @@
 """Read-only source evidence policy; original document bytes are never edited."""
 from copy import deepcopy
 import hashlib
-from .pm_form_info import cells,member_codes,period
-from .pm_schedule import read_period
+from .pm_form_info import cells,member_codes,period,period_conflict
 
 POLICY_VERSION="source-form-1.7"
 
 
 def period_status(form):
-    periods={tuple(read_period(x.get("text","")).json()[k] for k in ("periodClass","intervalMonths","intervalDays","meterHours")) for x in form.get("originalPeriodDeclarations",[])}
-    return "conflict" if len(periods)>1 else "missing" if period(form).period_class=="unknown" else "documented" if len(periods)==1 else "recorded"
+    declarations = [d for d in form.get("originalPeriodDeclarations", []) if (d.get("text") or "").strip()]
+    p = period(form)
+    if p.conflict or period_conflict(declarations):
+        return "conflict"
+    return "missing" if p.period_class == "unknown" else "documented" if declarations else "recorded"
 
 
 def pump(form): return form.get("formKind")=="grouped-inspection" and "پمپ" in form.get("title","")

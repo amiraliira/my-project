@@ -5,6 +5,8 @@
 PAK **2.0.0-rc.13, delivery revision 6** requires **core schema 13**. The optional **OEE module uses version 1**.
 Verify the core schema and backend startup before activating OEE.
 
+For the supported Docker deployment, follow [Enable OEE during deployment](../../deploy/README.md#enable-oee-during-deployment) to run the backup, installation and verification together. The steps below are the manual alternative. Skip the creation SQL after successful activation.
+
 **Already using OEE successfully? No OEE SQL is required for this revision.**
 Keep the existing version-1 module, line definitions and daily sheets. The
 installation transaction below applies only when all four OEE tables are absent.

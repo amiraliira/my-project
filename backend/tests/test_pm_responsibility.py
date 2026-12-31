@@ -11,6 +11,7 @@ from pak_maintenance import pm_form_info as info
 import test_pm_service as fixtures
 import test_pm_governance as governance
 from test_pm_service import ROOT, INSTANT
+from pm_test_issue import release_week
 
 
 class PmResponsibilityTests(unittest.TestCase):
@@ -26,7 +27,7 @@ class PmResponsibilityTests(unittest.TestCase):
             c.execute("INSERT INTO users(id,code,name,role,specialty,active,password_hash,session_epoch) "
                       "VALUES('manager','manager','مدیر','manager','',1,'',0)")
         self.plan = self.activate()
-        self.pm.generate(INSTANT)
+        self.assertEqual(release_week(self.db, self.users["head"], 1405, 7, 1, INSTANT), 1)
         self.id = self.order_id()
 
     def transfer(self, actor="head", **changes):
@@ -210,7 +211,7 @@ class PmResponsibilityPostgresqlTests(unittest.TestCase):
         template = self.pm.create_template(self.users["head"], self.design())
         self.pm.edit_plan(self.users["head"], template["planId"], dict(version=1, reason="تأیید آزمایشی", assetId="a",
             supervisorId="sm", startDate="2026-09-23", slots=[dict(month=7, week=1)], active=True, mappingConfirmed=True), INSTANT)
-        self.pm.generate(INSTANT)
+        self.assertEqual(release_week(self.db, self.users["head"], 1405, 7, 1, INSTANT), 1)
         with self.db.connect() as c:
             self.id = c.scalar("SELECT order_id FROM pm_weekly_occurrences")
 

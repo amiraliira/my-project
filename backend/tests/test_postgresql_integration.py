@@ -34,6 +34,7 @@ from pak_maintenance.migration import MigrationError, TABLES, migrate_snapshot, 
 from pak_maintenance.network_policy import validate_file_path
 from pak_maintenance.performance_service import PerformanceService
 from pak_maintenance.pm_service import PmService
+from pm_test_issue import release_week
 from pak_maintenance.pm_registry import PmRegistry
 from pak_maintenance.pm_setup import PmSetupService
 from pak_maintenance.reporting_service import ReportingService
@@ -575,14 +576,15 @@ class PostgreSQLAcceptance(unittest.TestCase):
                     self.assertEqual(c.scalar(f"SELECT COUNT(*) FROM {spec.name}"), 1 if spec.name == "schema_version" else 0)
 
     def test_pm_concurrent_issuance_and_assignment_are_exactly_once(self):
-        pm = PmService(self.db, self.work)
+        from pm_legacy_fixture import FixturePmService
+        pm = FixturePmService(self.db, self.work)
         self.work.pm_service = pm
         template = pm.create_template(self.users["head"], dict(requestKey=uuid4().hex, title="بازدید پمپ", hall="سالن فرایند", specialty="مکانیک", period="ماهانه", activities=["کنترل نشتی", "کنترل لرزش"]))
         pm.edit_plan(self.users["head"], template["planId"], dict(version=1, reason="تأیید برنامه آزمایشی", assetId="asset", supervisorId="sm", startDate="2026-09-23", slots=[dict(month=7, week=week) for week in range(1, 5)], active=True, mappingConfirmed=True), INSTANT)
         gate = threading.Barrier(2)
         def issue():
             gate.wait(timeout=10)
-            return PmService(self.db).generate(INSTANT)
+            return FixturePmService(self.db).generate(INSTANT)
         with ThreadPoolExecutor(max_workers=2) as pool:
             counts = [future.result(timeout=30) for future in (pool.submit(issue), pool.submit(issue))]
         self.assertEqual(sum(counts), 3)
@@ -618,7 +620,7 @@ class PostgreSQLAcceptance(unittest.TestCase):
         self.assertEqual(setup.get(self.users["head"])["summary"]["active"], 0)
         template = templates[0]
         pm.edit_plan(self.users["head"], template["planId"], dict(version=1, reason="تأیید برنامه آزمایشی", assetId="asset", supervisorId="sm", startDate="2026-09-23", slots=[dict(month=7, week=1)], active=True, mappingConfirmed=True), INSTANT)
-        self.assertEqual(pm.generate(INSTANT), 1)
+        self.assertEqual(release_week(self.db, self.users["head"], 1405, 7, 1, INSTANT), 1)
         for actor, total in (("head", 1), ("sm", 1), ("se", 0), ("m1", 0)):
             self.assertEqual(pm.tasks(self.users[actor], view="pending", instant=INSTANT)["total"], total)
             self.assertEqual(pm.tasks(self.users[actor], overdue=True, instant=INSTANT)["total"], total)
@@ -639,9 +641,11 @@ class PostgreSQLAcceptance(unittest.TestCase):
         setup = PmSetupService(self.db, pm)
         selection = dict(requestKey=str(uuid4()), reason="راه‌اندازی آزمایشی تأییدشده", startDate="2026-09-23", includePast=True, plans=[dict(id=plan["id"], version=plan["version"])])
         activated = setup.activate(self.users["head"], selection, INSTANT)
-        self.assertEqual((activated["activated"], activated["generated"]), (1, 1))
+        self.assertEqual((activated["activated"], activated["generated"]), (1, 0))
         replay = setup.activate(self.users["head"], selection, INSTANT)
         self.assertEqual((replay["alreadyApplied"], replay["generated"]), (1, 0))
+        self.assertEqual(setup.build(INSTANT)["summary"]["issued"], 0)
+        self.assertEqual(release_week(self.db, self.users["head"], 1405, 7, 1, INSTANT), 1)
         with self.db.transaction(write=False) as c:
             self.assertEqual(c.scalar("SELECT COUNT(*) FROM pm_setup_requests"), 1)
             order_id = c.scalar("SELECT order_id FROM pm_weekly_occurrences")

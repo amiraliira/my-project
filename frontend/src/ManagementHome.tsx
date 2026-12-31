@@ -1,3 +1,4 @@
+import PmRelease from './PmRelease';
 import { lazy, Suspense, useCallback, useState } from 'react';
 import { PageControls } from './Catalog';
 import type { PageProps } from './Orders';
@@ -82,7 +83,8 @@ export default function ManagementHome({ navigate, ...context }: PageProps & { n
   </header>
   <ErrorBox text={inbox.error || works.error || dashboard.error || pm.error || assignees.error} retry={reload}/>
   {section === 'overview' && <>
-   <div className="overview-metrics">{canDecide ? metric('در انتظار تأیید من', inbox.data.counts.total, 'orders', 'approvals', !!inbox.loadedPath) : metric('گزارش‌های کار', dashboard.data?.total, 'orders', 'history', !!dashboard.loadedPath)}{!isAdmin && <>{metric('PM در انتظار انجام', pm.data.counts?.pending, 'plans', 'pm', !!pm.loadedPath)}{metric('PM گذشته از موعد', pm.data.counts?.overdue, 'warning', 'pm', !!pm.loadedPath, { overdue: true })}</>}{metric('تکمیل نهایی', dashboard.data?.completed, 'check', 'history', !!dashboard.loadedPath, { status: 'completed' })}</div>
+   {role==='head'&&<PmRelease context={context} changed={reload} revision={performanceRevision}/>}
+  <div className="overview-metrics">{canDecide ? metric('در انتظار تأیید من', inbox.data.counts.total, 'orders', 'approvals', !!inbox.loadedPath) : metric('گزارش‌های کار', dashboard.data?.total, 'orders', 'history', !!dashboard.loadedPath)}{!isAdmin && <>{metric('PM در انتظار انجام', pm.data.counts?.pending, 'plans', 'pm', !!pm.loadedPath)}{metric('PM گذشته از موعد', pm.data.counts?.overdue, 'warning', 'pm', !!pm.loadedPath, { overdue: true })}</>}{metric('تکمیل نهایی', dashboard.data?.completed, 'check', 'history', !!dashboard.loadedPath, { status: 'completed' })}</div>
    {!isAdmin && <div className="overview-panels">
     <div className="overview-side">
     <section className="panel overview-actions"><div className="panel-head"><h2>{canDecide ? 'در انتظار تأیید' : 'پیگیری کارها'}</h2><button className="text-button" onClick={() => openSection(canDecide ? 'approvals' : 'history')}>مشاهده همه<Icon name="arrow" size={14}/></button></div>{inbox.loading && canDecide ? <Loading/> : canDecide && inbox.data.orders.length ? inbox.data.orders.slice(0, 3).map(order => <button type="button" className="overview-task" key={order.id} onClick={() => setDetail(order.id)}><span className="overview-task-icon"><Icon name={order.type === 'PM' ? 'plans' : 'orders'} size={18}/></span><span><b>{order.title}</b><small>{[order.hall, reportEquipment(order)].filter(Boolean).join(' · ')}</small></span><Icon name="arrow" size={15}/></button>) : <Empty title={canDecide ? 'گزارشی در انتظار تأیید نیست' : 'گزارش‌های کار'} detail={canDecide ? '' : 'فهرست گزارش‌ها را باز کنید.'} icon="check" action={!canDecide && <button className="button secondary small" onClick={() => openSection('history')}>مشاهده گزارش‌ها</button>}/>}</section>

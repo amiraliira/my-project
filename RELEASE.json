@@ -1,9 +1,9 @@
 {
   "applicationVersion": "2.0.0-rc.13",
   "packageRevision": 6,
-  "frontendBuild": "R6-UI.2",
-  "patch": "R6-PM.1",
-  "updateDate": "2026-12-18",
+  "frontendBuild": "R6-UI.4",
+  "patch": "R6-PM.3",
+  "updateDate": "2026-12-23",
   "apiVersion": 8,
   "coreSchemaVersion": 13,
   "optionalOeeSchemaVersion": 1,
@@ -33,13 +33,13 @@
   ],
   "entryPoint": "README.md",
   "verification": "Local PostgreSQL integration and data continuity rehearsals, browser checks with synthetic API responses, client tests and build. No live company acceptance.",
-  "gzipPairsVerified": 32,
+  "gzipPairsVerified": 37,
   "builtFontsVerified": [
     "frontend/dist/assets/Vazirmatn-Regular-CtGL0YI-.woff2",
     "frontend/dist/assets/Vazirmatn-Medium-D86t5Axy.woff2",
     "frontend/dist/assets/Vazirmatn-SemiBold-26ZP1ILp.woff2"
   ],
-  "scope": "R6-PM.1 adds explicit reconciliation of pending PM schedule proposals and preserves new assignments. Use its backend and R6-UI.2 together. Operational fixes for PM scheduling, historical reports, OEE editing and asset loading, backup timeouts and live readiness. Includes read-only table comparison for core 13.",
+  "scope": "Includes the 48-week calendar, head-only manual weekly release, one-visit supervisor override and filled archive by scheduled week. No change to PostgreSQL core 13, existing schedules or issued history on install.",
   "requiredCapabilities": [
     "em-downtime-drilldown",
     "pm-responsibility-cross-team",
@@ -49,6 +49,18 @@
     "pm-routing-review",
     "maintenance-locations-v1",
     "pm-exact-days-v1",
-    "pm-year-weeks-v1"
-  ]
+    "pm-year-weeks-v1",
+    "pm-company-calendar-48-v1",
+    "pm-manual-weekly-release-v1",
+    "pm-completed-week-archive-v1"
+  ],
+  "deploymentTool": {
+    "source": "amiraliira/develop",
+    "defaultMode": "check",
+    "oeeActivation": "--apply --enable-oee",
+    "requiresCore": 13,
+    "optionalModuleVersion": 1,
+    "reinstallExistingOee": false,
+    "automaticGitDeployment": false
+  }
 }

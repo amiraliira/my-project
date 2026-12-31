@@ -12,6 +12,7 @@ from pak_maintenance import pm_form_info as info
 from pak_maintenance.pm_routing_migration import upgrade_postgresql_v10
 from pak_maintenance.work_service import WorkService
 from test_pm_service import INSTANT
+from pm_test_issue import release_week
 from pg_test_support import ROOT, fresh_database, LEGACY_SCRIPTS, qa_settings
 
 
@@ -47,7 +48,7 @@ class EnergyWorkflowScenarios:
 
     def issue(self, owner='utilities'):
         template,plan = self.plan(owner)
-        self.assertEqual(self.pm.generate(INSTANT),1)
+        self.assertEqual(release_week(self.db, self.users["head"], 1405, 7, 1, INSTANT), 1)
         with self.db.transaction(write=False) as c:
             identifier = c.scalar('SELECT order_id FROM pm_weekly_occurrences')
         return template,plan,identifier
@@ -125,7 +126,7 @@ class EnergyWorkflowScenarios:
             mappingConfirmed=True), INSTANT)
         self.assertEqual(plan['supervisorId'], 'energy')
         self.assertEqual(plan['specialty'], 'ابزار دقیق')
-        self.assertEqual(self.pm.generate(INSTANT), 1)
+        self.assertEqual(release_week(self.db, head, 1405, 7, 1, INSTANT), 1)
 
     def test_future_utility_plan_can_be_owned_and_issued_by_energy_supervisor(self):
         template,plan,identifier = self.issue('energy')

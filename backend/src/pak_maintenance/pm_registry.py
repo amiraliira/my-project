@@ -11,9 +11,38 @@ def strings(form,key):return list(dict.fromkeys(x for x in form.get(key,[]) if i
 def ambiguous(form):return not form.get("mappingConfirmed") and bool(form.get("identityIssues") or form.get("missingSourceMembers"))
 
 
+def period_options(forms):
+    """Offer the actual intervals. A class such as multi-year is not a single cadence."""
+    result = {}
+    digits = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+    for item in forms:
+        key = item["periodClass"]
+        if key == "day-interval" and item.get("intervalDays"):
+            amount = item["intervalDays"]
+            key, label = f"days-{amount}", f"هر {str(amount).translate(digits)} روز"
+        elif key == "multi-year" and item.get("intervalWeeks"):
+            amount = item["intervalWeeks"]
+            key = f"weeks-{amount}"
+            label = (f"هر {str(amount // 4).translate(digits)} ماه"
+                     if amount % 4 == 0 else info.period_label(key))
+        else:
+            label = info.period_label(key)
+        option = result.setdefault(key, dict(value=key, label=label, count=0))
+        option["count"] += 1
+    return list(result.values())
+
+
 def period_matches(form, key):
-    return not key or form["periodClass"] == key or (
-        form.get("intervalDays") is not None and key == "days-" + str(form["intervalDays"]))
+    if not key or form["periodClass"] == key:
+        return True
+    days, weeks = form.get("intervalDays"), form.get("intervalWeeks")
+    if days is not None and key == f"days-{days}":
+        return True
+    if weeks is not None and key == f"weeks-{weeks}":
+        return True
+    # Older clients send the original day spelling for a company-week period.
+    return weeks is not None and any(key == f"days-{d}" and weeks == n
+                                     for d, n in schedule.DAY_ALIASES.items())
 
 
 class PmRegistry:
@@ -28,6 +57,9 @@ class PmRegistry:
                 source=parse(row["body"]);p=plans.get(row["id"]);plan=parse(p["body"]) if p else {};period=info.period(source)
                 entry=dict(templateId=row["id"],planId=p["id"] if p else None,isCustom=source.get("origin")=="custom",hasOriginal=len(source.get("source",{}).get("sha256",""))==64,lifecycleState="active",retired=False,title=row["title"],hall=row["hall"],specialty=row["specialty"],period=period.source_text,periodClass=period.period_class,periodInfo=period.json(),intervalMonths=period.interval_months,intervalDays=period.interval_days,meterHours=period.meter_hours,triggerKind=period.trigger_kind,formCode=source.get("source",{}).get("formCode",""),formKind=source.get("formKind",""),mappingStatus=row["mapping_status"],issues=deepcopy(source.get("issues",[])),calendarEligible=source.get("calendarEligible",True),nonCalendarBlockers=schedule.non_calendar_blockers(source),version=row["version"],planVersion=p["version"] if p else 0,active=p is not None and p["active"]==1,mappingConfirmed=p is not None and p["mapping_confirmed"]==1,recurrence=deepcopy(plan.get("recurrence") or dict(mode="annual-slots")),scheduleMode="source-period" if schedule.source_period(plan) else "annual-slots",slots=deepcopy(plan.get("slots",[])),candidateSlots=deepcopy(source.get("candidateSlots",[])),supervisorId=plan.get("supervisorId"),sourcePeriodSuggestion=schedule.suggestion(period),startDate=plan.get("startDate"),groupedSheet=source.get("formKind")=="grouped-inspection" or len(source.get("assetMemberCodes",[]))>1,sourceCodes=deepcopy(source.get("assetMemberCodes",[])),candidateCodes=deepcopy(source.get("assetMemberCodes",[])),confirmedAssetIds=deepcopy(plan.get("assetIds",[])),referenceAssetId=plan.get("assetId"),memberCount=len(source.get("assetMemberCodes",[])),sourcePath=source.get("source",{}).get("path",""),identityIssues=deepcopy(source.get("unresolvedAssetMembers",[])))
                 entry.update(info.metadata(source))
+                entry["effectiveFromUtc"] = plan.get("effectiveFromUtc")
+                if entry["periodConflict"]:
+                    entry["sourcePeriodSuggestion"] = None
                 if info.has_activities(source):entry["issues"]=[i for i in entry["issues"] if i!="no-actual-activities"]
                 catalog.append(entry)
             self._fingerprint=fingerprint;self._catalog=catalog;return deepcopy(catalog)
@@ -60,8 +92,21 @@ class PmRegistry:
         return linked,associated
 
     @staticmethod
-    def _form_view(form,year):
-        copy=deepcopy(form);copy["slots"]=schedule.year_slots(form,year)
+    def _issued(c, forms, year):
+        """Fetch frozen visits once for the selected page, never per machine."""
+        ids = sorted({f["planId"] for f in forms if f.get("planId")})
+        issued = {}
+        if ids:
+            for row in c.query(
+                    "SELECT plan_id,month,week,start_utc FROM pm_weekly_occurrences "
+                    "WHERE persian_year=:year AND plan_id=ANY(:ids)", dict(year=year, ids=ids)):
+                issued.setdefault(row["plan_id"], []).append(row)
+        return issued
+
+    @staticmethod
+    def _form_view(form,year,issued):
+        copy=deepcopy(form)
+        copy["slots"],copy["dueSlots"]=schedule.year_projection(form,year,issued.get(form.get("planId"),()))
         for key in ("sourceCodes","confirmedAssetIds","referenceAssetId"):copy.pop(key,None)
         return copy
 
@@ -91,20 +136,24 @@ class PmRegistry:
             needs_review=c.scalar("SELECT COUNT(*) FROM assets a"+base+" AND "+amb,params)
             total=c.scalar("SELECT COUNT(*) FROM assets a"+where,params)
             selected=c.query("SELECT a.id,a.code,a.name,a.hall,a.line FROM assets a"+where+" ORDER BY a.hall,a.code,a.id LIMIT :size OFFSET :offset",params)
+            issued = self._issued(c, (f for a in selected for f in linked.get(a["id"], [])), year)
             items=[]
             for a in selected:
                 forms=linked.get(a["id"],[]);coverage={}
                 for spec in ("برق","مکانیک","تاسیسات"):
                     own=[f for f in forms if f["specialty"]==spec];coverage[spec]="missing" if not own else "ambiguous" if any(ambiguous(f) for f in own) else "present"
-                items.append(dict(assetId=a["id"],code=a["code"],name=a["name"],hall=a["hall"],line=a["line"],forms=[self._form_view(f,year) for f in forms],coverage=coverage,status="missing" if not forms else "ambiguous" if any(ambiguous(f) for f in forms) else "present"))
-            return page_result(items,total,page,size,year=year,halls=[r["hall"] for r in c.query("SELECT DISTINCT hall FROM assets ORDER BY hall")],periodClasses=sorted({f["periodClass"] for f in catalog}),summary=dict(equipmentTotal=equipment_total,withForms=with_forms,withoutForms=equipment_total-with_forms,needsReview=needs_review,templatesTotal=len(filtered),unlinkedTemplates=sum(f["templateId"] not in associated for f in filtered)))
+                items.append(dict(assetId=a["id"],code=a["code"],name=a["name"],hall=a["hall"],line=a["line"],forms=[self._form_view(f,year,issued) for f in forms],coverage=coverage,status="missing" if not forms else "ambiguous" if any(ambiguous(f) for f in forms) else "present"))
+            visible = self._filter(catalog,user,specialty)
+            return page_result(items,total,page,size,year=year,halls=[r["hall"] for r in c.query("SELECT DISTINCT hall FROM assets ORDER BY hall")],periodClasses=sorted({f["periodClass"] for f in visible}),facets=dict(periodClasses=period_options(sorted(visible,key=info.period_order))),summary=dict(equipmentTotal=equipment_total,withForms=with_forms,withoutForms=equipment_total-with_forms,needsReview=needs_review,templatesTotal=len(filtered),unlinkedTemplates=sum(f["templateId"] not in associated for f in filtered)))
 
     def unlinked(self,user,page=None,page_size=None,q=None,hall=None,specialty=None,period_class=None,year=None):
         year=self._validate(user,q,hall,specialty,period_class,year);page,size,offset=bounds(page,page_size)
         with self.db.transaction(write=False) as c:
             forms=self._filter(self.catalog(c),user,specialty,period_class);_,associated=self._associations(forms,info.lookup_assets(c,[code for f in forms for code in strings(f,"sourceCodes")]));search=(q or "").strip().casefold()
             forms=[f for f in forms if f["templateId"] not in associated and (not hall or f["hall"]==hall) and (not search or any(search in str(f.get(k,"")).casefold() for k in ("title","period","formCode","sourcePath")))]
-            return page_result([self._form_view(f,year) for f in forms[offset:offset+size]],len(forms),page,size)
+            page_forms = forms[offset:offset+size]
+            issued = self._issued(c, page_forms, year)
+            return page_result([self._form_view(f,year,issued) for f in page_forms],len(forms),page,size)
 
     def forms(self,user,page=None,page_size=None,q=None,hall=None,specialty=None,family=None,period_class=None,year=None):
         year=self._validate(user,q,hall,specialty,period_class,year,family);page,size,offset=bounds(page,page_size)
@@ -120,9 +169,7 @@ class PmRegistry:
             forms.sort(key=lambda f:(info.hall_order(f["hall"]),f["hall"],info.period_order(f),f["equipmentLabel"],0 if f["specialty"]=="برق" else 1,f["templateId"]))
             halls=sorted({f["hall"] for f in scope},key=lambda h:(info.hall_order(h),h));families=sorted({f["family"] for f in scope});periods=sorted({f["periodClass"] for f in scope},key=lambda p:min(info.period_order(f) for f in scope if f["periodClass"]==p))
             def facets(key,values,label):return [dict(value=v,label=label(v),count=sum(f[key]==v for f in scope)) for v in values]
-            period_facets = facets("periodClass",periods,info.period_label)
-            for days in sorted({f["intervalDays"] for f in scope if f.get("intervalDays")}):
-                label = str(days).translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
-                period_facets.append(dict(value=f"days-{days}", label=f"هر {label} روز",
-                                          count=sum(f.get("intervalDays") == days for f in scope)))
-            return page_result([self._form_view(f,year) for f in forms[offset:offset+size]],len(forms),page,size,year=year,halls=halls,families=families,periodClasses=periods,facets=dict(halls=facets("hall",halls,lambda x:x),families=facets("family",families,info.family_label),periodClasses=period_facets),summary=dict(totalForms=len(forms),executableForms=sum(f["family"]!="control" for f in forms),pumpGroups=sum(f["family"]=="pumps" for f in forms),activeForms=sum(bool(f["active"]) for f in forms),needsEquipmentReview=sum(f["identityStatus"]!="present" and f["family"]!="control" for f in forms)))
+            period_facets = period_options(sorted(scope, key=info.period_order))
+            page_forms = forms[offset:offset+size]
+            issued = self._issued(c, page_forms, year)
+            return page_result([self._form_view(f,year,issued) for f in page_forms],len(forms),page,size,year=year,halls=halls,families=families,periodClasses=periods,facets=dict(halls=facets("hall",halls,lambda x:x),families=facets("family",families,info.family_label),periodClasses=period_facets),summary=dict(totalForms=len(forms),executableForms=sum(f["family"]!="control" for f in forms),pumpGroups=sum(f["family"]=="pumps" for f in forms),activeForms=sum(bool(f["active"]) for f in forms),needsEquipmentReview=sum(f["identityStatus"]!="present" and f["family"]!="control" for f in forms)))

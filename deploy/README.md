@@ -4,9 +4,54 @@
 
 This is the single update procedure for the reported Linux installation. An authorized operator runs these commands on that host. Examples preserve the working paths and use a separate release folder at `~/Desktop/PAK-Project`. Local tests and a GitHub commit do not establish that the company installation has been updated.
 
+## Assisted Linux update
+
+Use this route only for an existing single-worker installation on PostgreSQL core 13. The script runs on the Linux host as `pak`. It expects the running backend in `~/Desktop/backend`, UI in `~/Desktop/UI`, Python 3.11+ in `~/Desktop/venv`, the existing `PAK-data/backend.env` and `PAK-data/logs/uvicorn.pid`, the HTTP Nginx site on port 80, and the local Docker container `FanipakDB`. The current process must use the [documented launch command](../backend/README.md#5-run-detached-and-inspect-logs) with only `PAK_ENV_FILE` exported among PAK settings. Keep scheduling disabled. Retain the real PM files and private configuration separately.
+
+1. Copy the reviewed `deploy.sh` to `~/Desktop/deploy.sh`. Get the full 40-character commit ID from the approved release in [develop](https://github.com/amiraliira/develop). Enter the same ID for both steps in the same terminal.
+
+```bash
+cd "$HOME/Desktop"
+read -r -p "Approved release commit SHA > " PAK_COMMIT
+bash deploy.sh --check --git "$PAK_COMMIT"
+```
+
+2. Stop on any error. The preflight checks the files, dependencies, service identity, database, Nginx and validation port. It does not test a restore. Allow space for a full dump, temporary restore and previous release. Docker must be able to run a temporary offline instance of the same official PostgreSQL image and use the local admin socket for a backup. Keep all other writers and users out during the maintenance window. Once the preflight passes, run the update.
+
+```bash
+bash deploy.sh --apply --git "$PAK_COMMIT"
+```
+
+For a trusted complete local package, omit `--git "$PAK_COMMIT"` from both commands. The default source is `~/Desktop/PAK-Project`. Keep the script outside any active backend or UI folder.
+
+3. Wait for the success message and perform the [acceptance checks](#7-accept-the-workflows-and-record-what-was-actually-checked) before reopening access. The script stops the verified service, backs up the database, checks an isolated restore and tests the new backend on port 5188 before switching both folders. It checks the public proxy and puts the previous software back on a handled cutover failure. It never restores over the live database or imports seed files. OEE installation requires the [explicit option](#enable-oee-during-deployment). For an older schema use the manual instructions below.
+
+4. Keep the private run folder under `~/Desktop/PAK-data/deployments`. In a power loss or unsuccessful automatic recovery, keep access closed and follow [the recovery procedure](#if-a-gate-fails) with the matching `previous-backend` and `previous-UI` directories from the same run. A Git branch preserves code only. Check data compatibility before returning to an older release.
+
+### Enable OEE during deployment
+
+Use the reviewed script from this release. For a local checkout, extract the complete project into an unused `~/Desktop/PAK-Project` directory. Run this pair instead of the standard update pair. The first command only checks the installation. For Git, add `--git "$PAK_COMMIT"` to both commands using the same reviewed commit. Keep users and other writers out for the second command.
+
+```bash
+cd "$HOME/Desktop/PAK-Project"
+bash deploy.sh --check --enable-oee
+```
+
+After a successful check and during the maintenance window, run the update once.
+
+```bash
+bash deploy.sh --apply --enable-oee
+```
+
+The script skips a healthy OEE module and stops on a partial installation or incorrect privileges. If the module is absent it tests a backup, installs the four tables, evidence guards and limited permissions in one owner transaction, then verifies all 33 original tables and the new module. A software rollback keeps a successfully committed OEE installation. Never drop the tables for a retry.
+
+Expect `OEE v1 ready` and `Deployment passed`. Zero active lines is normal on first use. A planner (**کارشناس نت**) opens **کارکرد خطوط و OEE** and selects **تعریف خط جدید**. Configure the actual lines and products before daily entry. The technical head can view reports. If verification fails, follow [the diagnostic procedure](../backend/oee/README.md#diagnose-before-activating-anything).
+
 ## Existing rc13 installation
 
-Use this route if the current database already has **core 13**. The update replaces application code and the web build. It requires no schema migration, data import or password change. The source folder does not contain your data. A local rehearsal with synthetic records cannot establish the state of your server.
+Use this route if the current database already has **core 13**. Deploy the backend and web build from the same **R6-PM.3** package. It requires no schema migration, data import or password change. It preserves saved PM rules, annual exceptions and issued work. Keep the optional `PM48-reference.json` private on the operator's computer. A local rehearsal with synthetic records cannot establish the state of your server.
+
+Stop any external scheduled command or old worker that issues PM sheets before switching. In this patch, plan activation and weekly release are independent. Do not reactivate existing plans. No recurring server command is needed. A rollback to a previous version can resume bulk dispatch, so keep its worker disabled and avoid activation until reviewed.
 
 1. [Verify the release](#1-verify-the-exact-release-before-changing-the-installation) and [check the existing installation](#2-preserve-private-files-and-identify-what-is-running). Keep the old code, UI, environment file, PM originals and backup directory intact.
 2. [Stop writers and verify the backup](#3-stop-writers-back-up-and-prove-the-backup-restores). Leave the database running. Keep users out until the comparison is complete.
@@ -25,7 +70,7 @@ An installation already on core 12 runs only [12 to 13](../backend/schema/README
 
 ### Updating from rc13 revision 3
 
-Use the [seven steps below](#1-verify-the-exact-release-before-changing-the-installation). With a verified core **13**, skip all migration SQL in step 4. No new Python packages, Node installation, database resets, reimport of PM forms or OEE activation are required for this update. Keep the existing scheduler setting for normal operation. An existing OEE v1 installation stays in place.
+Use the [seven steps below](#1-verify-the-exact-release-before-changing-the-installation). With a verified core **13**, skip all migration SQL in step 4. No new Python packages, Node installation, database resets, reimport of PM forms or OEE activation are required for this update. Keep the legacy scheduler off for this manual workflow. An existing OEE v1 installation stays in place.
 
 Before switching the active folders, you can inspect the existing database from the extracted revision 6 source. This command works with the private configuration used by the running installation. It only reads data.
 
@@ -34,17 +79,17 @@ cd "$HOME/Desktop/PAK-Project/backend" &&
 PAK_ENV_FILE="$HOME/Desktop/PAK-data/backend.env" "$HOME/Desktop/venv/bin/python" -B tools/diagnose_pm_setup.py --periods
 ```
 
-Record the active, ready, blocked and issued counts. The first list gives the blocking reasons for each form. The second list identifies day intervals whose current execution rule differs from the original form. Some of these differences may be intentional. Run the same command after the switch, before re-enabling issuance. Compare counts while writers are paused. Keep this output private.
+Record the active, ready, blocked and issued counts. The first list gives the blocking reasons for each form. The second flags day labels whose saved rules differ from the expected planning intervals. A legacy 15-day rule, for example, needs review against the two-week preset. A manual schedule can appear here even if its weeks are correct. Review these entries individually. Run the same command after the switch, before re-enabling issuance. Compare counts while writers are paused. Keep this output private.
 
-After the switch, confirm the `pm-year-weeks-v1` and `pm-exact-days-v1` capabilities and revision **6**. Follow [PM scheduling](../docs/features.md#schedule-a-pm-form) to review specific plans. An older backend cannot interpret day rules or per-year week edits. Before saving new rules, rollback can use the previous matched source/UI on unchanged schema 13. After saving them, pause issuance and review the changed rules on revision 6 before considering any older code. Preserve new operational records.
+After the switch, confirm the `pm-manual-weekly-release-v1`, `pm-completed-week-archive-v1`, `pm-year-weeks-v1` and `pm-exact-days-v1` capabilities and revision **6**. Follow [PM scheduling](../docs/features.md#schedule-a-pm-form) to review specific plans. An older backend cannot interpret day rules or per-year week edits. Before saving new rules, rollback can use the previous matched source/UI on unchanged schema 13. After saving them, pause issuance and review the changed rules on revision 6 before considering any older code. Preserve new operational records.
 
 ### Verify supervisor delivery after acceptance
 
-During validation, leave automatic issuance paused as described in steps 5–7. When the technical head has approved the plans, confirm that the private configuration used by the running service sets `PAK_SCHEDULING_ENABLED=true`. Restore the approved settings and restart the single backend after step 7. A paused worker will not issue future visits. Keep the process running. Starting the worker can catch up visits from approved dates.
+Weekly PM sheets require head approval. Keep the legacy interval worker disabled for manual operation. No weekly server command or adjustment of the original activation date is required.
 
-1. Run the diagnostic above and check the active count and worker setting. Compare the selected supervisor and first visit date with the approved plan.
-2. On a rehearsal installation, confirm that the supervisor sees no future work in advance. On the selected Saturday, check the PM list under **در مهلت انجام**. Test a calendar-day plan on its exact date as well. If a date was missed, check the pending queue including overdue sheets. Avoid reimporting forms.
-3. Restart the test backend and confirm that the same visit is still present exactly once. Record a text result, check the saved value and verify that employee grades are unaffected.
+1. Check the original plan count, supervisor and scheduled dates in the rehearsal system.
+2. As the technical head, open **صدور هفتگی PM**. Confirm that future visits cannot be sent early. Select just one eligible sheet, inspect it and confirm dispatch. Check that the selected supervisor sees it under **در مهلت انجام** if the deadline has not passed. Inspect earlier weeks separately.
+3. Restart the test backend. Confirm the selected sheet exists exactly once and unselected visits remain in the head's queue. Submit a text result, complete approvals and check the filled sheet under its scheduled week in the archive.
 
 ### What to install from rc12
 
@@ -97,7 +142,7 @@ git rev-parse --verify HEAD
 git status --porcelain
 ```
 
-Expect repository `https://github.com/amiraliira/my-project`, the agreed full SHA, and no status output. For a local ZIP, record its SHA-256 and package revision. Both the checkout and the extracted ZIP use the same source verification command below.
+Expect repository `https://github.com/amiraliira/develop`, the agreed full SHA, and no status output. For a local ZIP, record its SHA-256 and package revision. Both the checkout and the extracted ZIP use the same source verification command below.
 
 Verify the complete release before editing it:
 
@@ -246,7 +291,7 @@ for endpoint in health ready; do
 done
 ```
 
-Expect **both** HTTP 200 responses. Health must identify `version: 2.0.0rc13`, `packageRevision: 6`, `apiVersion: 8`, `schemaVersion: 13` and capabilities `pm-year-weeks-v1`, `pm-exact-days-v1`, `personnel-activity-drilldown` and `pm-routing-review`. Readiness must return `{"status":"ready"}`. A 503 means the instance cannot currently verify its core database. Check connectivity, permissions, timeouts and the core marker before continuing.
+Expect **both** HTTP 200 responses. Health must identify `version: 2.0.0rc13`, `packageRevision: 6`, `apiVersion: 8`, `schemaVersion: 13` and capabilities `pm-manual-weekly-release-v1`, `pm-completed-week-archive-v1`, `pm-company-calendar-48-v1`, `pm-year-weeks-v1`, `pm-exact-days-v1`, `personnel-activity-drilldown` and `pm-routing-review`. Readiness must return `{"status":"ready"}`. A 503 means the instance cannot currently verify its core database. Check connectivity, permissions, timeouts and the core marker before continuing.
 
 Use the reference created in step 4. A login can already change sessions and audit history.
 
@@ -284,12 +329,14 @@ First rehearse writes using generated data in a separate test installation. On t
 | Eligible teammates and review | Authorized teammate grades accept `0` to `3`, including zero; permitted time/part corrections and direct approval retain evidence |
 | Categories and charts | CM requires equipment; Assigned Work accepts a hall; category/date filters and clickable chart details agree with their reports |
 | Personnel activity | A person, then a hall, opens reports for the chosen period with matching participation minutes |
-| PM scheduling | Check both 15 and 45 days, the first date, manual weeks, single-year changes, calendar consent for mixed forms and the setup count after reloading. Check a lubrication result on the test database. |
+| Weekly approval | In an isolated rehearsal, select one sheet in a week with two due visits. Verify exactly one arrives for the chosen supervisor, then check the unselected sheet remains available. A repeat cannot duplicate the first order. Only the technical head can release. |
+| Filled archive | Complete a test sheet through final approval. Verify the original planning week in the head and planner archives, then inspect the filled answers and print preview. |
+| PM scheduling | Verify one row per form and four Saturday starts per month. On the rehearsal database, check that 15-day and 45-day presets advance two and six planning weeks. Confirm saved exact dates, annual exceptions and issued visits survive the update. Check a mixed form's calendar consent, a lubrication result and the setup count after reload. |
 | PM ownership and forms | Review Abbaspour's actual assignments before selecting Mehrabi/Energy; review future plans and untouched open forms separately; test adding/removing activities and PDF export |
 | Parts import | A synthetic XLSX preview preserves exact codes and rial prices; apply only a reviewed test import in the isolated installation |
 | Optional OEE | Planner can define lines and enter sheets; head can read reports; CIP/nontechnical time remains part of run time; final reports use final sheets and preserve history |
 
-OEE activation is a **separate** [owner-run procedure](../backend/oee/README.md). A working version-1 module needs no reinstall. If it is absent, report OEE as unavailable until its own backup, activation and role checks pass; changing a setting or passing core health does not prove OEE is active. Do not claim actual PM reassignment, company-server OEE activation or production acceptance from local tests.
+OEE activation requires either [the explicit deployment option](#enable-oee-during-deployment) or the [manual owner procedure](../backend/oee/README.md). Skip installation if OEE v1 is already working. Check the actual module status and assigned role before reporting availability.
 
 Record the delivered checksum or full commit SHA, version/revision, backup paths, before/after core/OEE markers, health results, tested roles/workflows and remaining failures or untested items. After acceptance, stop the foreground process in the second terminal with Ctrl+C. Remove the two temporary worker overrides in both terminals. In the second terminal, confirm the normal settings before starting the service.
 
@@ -305,7 +352,7 @@ Verify the printed worker flags against the approved original settings. If they 
 python -m uvicorn app.main:app --host 127.0.0.1 --port 5187 --workers 1 --no-proxy-headers
 ```
 
-Repeat both public probes from step 6 before releasing normal users and other writers. The scheduling flag can start catch-up work. Enable it only when the plans are approved.
+Repeat both public probes from step 6 before releasing normal users and other writers. Keep `PAK_SCHEDULING_ENABLED=false` for manual operation. Enabling this flag can start the separate legacy interval-order worker. The weekly queue works while it is off. Never run old bulk-issuance commands or old worker processes alongside this build.
 
 ## If a gate fails
 

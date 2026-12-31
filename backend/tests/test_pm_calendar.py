@@ -95,6 +95,55 @@ class CalendarTests(unittest.TestCase):
                 self.assertEqual([w.start_date for w in windows], [anchor + timedelta(days=n)
                     for n in range(0,(cal.from_persian(1415,1,1)-anchor).days,days)])
 
+    def test_company_labels_map_to_the_same_48_week_calendar(self):
+        cases = {
+            1: ("هفتگی", "هر هفته", "یک هفته"),
+            2: ("پانزده روزه", "۱۵روزه", "دو هفته‌ای", "دوهفته ای", "هر ٢ هفته", "دوهفتگی"),
+            4: ("ماهانه", "۳۰ روز", "یک ماه", "۴ هفته"),
+            6: ("چهل و پنج روزه", "45روزه", "۶هفته‌ای", "شش هفته", "۴۵ روزه (۶ هفته‌ای)"),
+            8: ("دوماه", "دو ماهه", "۲ ماه", "60روزه"),
+            12: ("سه ماه", "۳ماهه", "۹۰روزه", "نود روزه"),
+            24: ("شش‌ماهه", "6 ماه"),
+            28: ("هفت‌ماهه", "۷ماه"),
+            36: ("نه‌ماهه", "9 ماه"),
+            40: ("ده ماهه", "۱۰ماهه"),
+            48: ("یکساله", "سالانه", "هر سال", "12 ماه", "هر ۴۸ هفته"),
+            72: ("یک سال و نیم",),
+            80: ("20 ماه",),
+            480: ("۱۰ سال",),
+        }
+        for weeks, labels in cases.items():
+            for label in labels:
+                with self.subTest(label=label):
+                    p = schedule.read_period(label)
+                    self.assertEqual(p.json()["intervalWeeks"], weeks)
+                    self.assertEqual(schedule.rule_weeks(schedule.suggestion(p)), weeks)
+            form = {"originalPeriodDeclarations": [dict(text=label) for label in labels]}
+            self.assertFalse(info.metadata(form)["periodConflict"])
+        for days, weeks in ((15,2), (30,4), (45,6), (60,8), (90,12)):
+            p = schedule.read_period(f"{days} روز")
+            self.assertEqual(schedule.suggestion(p), dict(unit="week", interval=weeks))
+            self.assertEqual(p.interval_days, days)
+        for days in (20, 150):
+            p = schedule.read_period(f"۳۰۰۰ ساعت / {days} روز")
+            self.assertIsNone(p.interval_weeks)
+            self.assertEqual(schedule.suggestion(p), dict(unit="day", interval=days))
+            self.assertEqual(p.meter_hours, 3000)
+        self.assertIsNone(schedule.rule_weeks(dict(unit="day", interval=15)))
+        self.assertIsNone(schedule.suggestion(schedule.read_period("45 روزه / دو ماه")))
+        self.assertTrue(info.metadata(dict(originalPeriodDeclarations=[
+            dict(text="دو هفته"), dict(text="شش هفته")]))["periodConflict"])
+
+    def test_slots_remain_anchored_over_year_boundaries_and_fifth_saturdays(self):
+        for label, step in (("هفتگی",1),("15روزه",2),("45 روزه",6),("7 ماهه",28),("ده ماهه",40),("یکساله",48)):
+            recurrence = schedule.normalize(dict(mode="source-period",anchorYear=1404,anchorMonth=12,week=3,
+                **schedule.suggestion(schedule.read_period(label))), {})
+            plan = dict(recurrence=recurrence)
+            actual = [(y-1404)*48+(s["month"]-1)*4+s["week"] for y in range(1404,1410)
+                      for s in schedule.year_slots(plan,y)]
+            self.assertEqual(actual, list(range(47,6*48+1,step)), label)
+            self.assertEqual(len(schedule.year_slots(plan,1405)), len([n for n in actual if 49<=n<=96]))
+
     def test_custom_weeks_and_single_year_exceptions_on_all_cadences(self):
         for label, amount in (("هر ۳ هفته", 3), ("هر 48 هفته", 48), ("هفتگی", 1)):
             self.assertEqual(schedule.suggestion(schedule.read_period(label)), dict(unit="week", interval=amount))

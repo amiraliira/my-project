@@ -13,7 +13,7 @@ from .pm_service import parse,dump,chief,declared_group_members,validate_date
 class PmSetupService:
     def __init__(self,db,pm,configuration=None):self.db=db;self.pm=pm;self.configuration=configuration or {}
 
-    def _enabled(self):return bool(self.configuration.get("scheduling_enabled",True))
+    def _enabled(self):return False  # weekly visits always require an explicit chief decision
 
     def get(self,user,summary=False):
         if not user.active or user.role not in ("head","manager","planner","admin"):raise ApiError(403,"وضعیت راه‌اندازی برنامه برای این حساب در دسترس نیست.")
@@ -165,7 +165,7 @@ class PmSetupService:
         for p in selected:
             if not isinstance(p,dict) or not isinstance(p.get("id"),str) or not 1<=len(p["id"])<=100 or p["id"] in ids or type(p.get("version")) is not int or p["version"]<1:raise ApiError(400,"شناسه یا نسخهٔ برنامه تکراری یا نامعتبر است.")
             ids.add(p["id"])
-        if input.get("includePast",True) is not True:raise ApiError(400,"همهٔ برگه‌های سررسیدشده باید از شروع برنامه صادر شوند؛ حذف برگه‌های عقب‌افتاده مجاز نیست.")
+        if input.get("includePast",True) is not True:raise ApiError(400,"نوبت‌های سررسیدشده از شروع برنامه در فهرست بررسی رئیس حفظ می‌شوند.")
         instant=instant or datetime.now(timezone.utc)
         canonical=dict(startDate=start.isoformat(),includePast=True,reason=reason,plans=[dict(id=p["id"],version=p["version"]) for p in sorted(selected,key=lambda p:p["id"])])
         hash=hashlib.sha256(canonical_json(canonical).encode()).hexdigest()
@@ -202,9 +202,6 @@ class PmSetupService:
                     except ApiError:pass
                 if raced and raced.get("setupRequestKey")==request_key and raced.get("setupPayloadHash")==hash and raced.get("active") is True:already+=1;results.append(dict(id=id,status="already-applied"))
                 else:results.append(dict(id=id,status="failed",error=str(ex)))
-        generated=0
-        if activated+already:
-            for _ in range(50):
-                if not self.pm.has_due(instant,user):break
-                generated+=self.pm.generate(instant,user)
-        return dict(activated=activated,alreadyApplied=already,generated=generated,issueFromDate=floor,requestKey=request_key,items=results,workerEnabled=self._enabled())
+        # Activation records eligibility only. Neither activation nor replay can issue orders.
+        return dict(activated=activated,alreadyApplied=already,generated=0,issueFromDate=floor,
+                    requestKey=request_key,items=results,workerEnabled=False)

@@ -1,4 +1,4 @@
-"""Scheduler to supervisor PM inbox, using the same scope as /api/pm/tasks."""
+"""Head release to supervisor PM inbox, using the same scope as /api/pm/tasks."""
 from datetime import timedelta
 from types import SimpleNamespace
 import unittest
@@ -7,6 +7,7 @@ from unittest.mock import Mock
 from pak_maintenance.application import Scheduler
 from pak_maintenance import pm_calendar as cal
 import test_pm_service as fixtures
+from pm_test_issue import release_week
 
 
 class SchedulerTests(unittest.TestCase):
@@ -17,19 +18,19 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(Scheduler._next_delay(start, boundary + timedelta(seconds=2)), 0)
         self.assertEqual(Scheduler._next_delay(boundary, boundary), 60)
 
-    def test_empty_batch_is_not_end_of_queue_and_a_stalled_queue_is_bounded(self):
+    def test_scheduler_never_issues_weekly_pm_even_when_enabled(self):
         services = SimpleNamespace(pm=Mock(), work=Mock())
-        services.work.generate_pm.return_value = 0
+        services.work.generate_pm.return_value = 3
         worker = Scheduler(services)
-        worker.PM_BATCHES_PER_TICK = 3
         services.pm.has_due.return_value = True
-        services.pm.generate.side_effect = [0, 3, 0]
         self.assertEqual(worker.tick(fixtures.INSTANT), 3)
-        self.assertEqual(services.pm.generate.call_count, 3)
+        services.pm.has_due.assert_not_called()
+        services.pm.generate.assert_not_called()
         services.work.generate_pm.assert_called_once_with()
         worker.stop()
         self.assertEqual(worker.tick(fixtures.INSTANT), 0)
-        self.assertEqual(services.pm.generate.call_count, 3)
+        services.pm.generate.assert_not_called()
+        services.work.generate_pm.assert_called_once_with()
 
 
 class ScheduledInboxPostgresqlTests(unittest.TestCase):
@@ -51,7 +52,7 @@ class ScheduledInboxPostgresqlTests(unittest.TestCase):
     def pending(self, user, instant, page=1):
         return self.pm.tasks(self.users[user], view="pending", page=page, size=25, instant=instant)
 
-    def test_one_saturday_tick_delivers_more_than_one_batch_to_the_selected_supervisor(self):
+    def test_saturday_head_release_delivers_more_than_one_page_to_the_selected_supervisor(self):
         visit = cal.get_week(1405, 7, 3)
         start, deadline = visit.utc_window()
         self.assertEqual(visit.start_date.weekday(), 5)
@@ -61,11 +62,13 @@ class ScheduledInboxPostgresqlTests(unittest.TestCase):
         self.schedule("آماده ولی غیرفعال", slots=slots, active=False)
         worker = self.worker()
         self.assertEqual(worker.tick(before), 0)
-        self.assertFalse(self.pm.has_due(before))
+        self.assertEqual(release_week(self.db, self.users["head"], 1405, 7, 3, before), 0)
         self.assertEqual(self.pending("sm", before)["total"], 0)
         self.assertEqual(self.worker(False).tick(start), 0)
         self.assertEqual(self.pending("sm", start)["total"], 0)
-        self.assertEqual(worker.tick(start), len(plans))
+        self.assertEqual(worker.tick(start), 0)
+        self.assertEqual(self.pending("sm", start)["total"], 0)
+        self.assertEqual(release_week(self.db, self.users["head"], 1405, 7, 3, start), len(plans))
         first = self.pending("sm", start)
         self.assertEqual((first["total"], first["counts"]["pending"], first["totalPages"]), (26, 26, 2))
         items = first["items"] + self.pending("sm", start, page=2)["items"]
@@ -80,12 +83,12 @@ class ScheduledInboxPostgresqlTests(unittest.TestCase):
         for other in ("sm2", "se", "m1"):
             self.assertEqual(self.pending(other, start)["total"], 0)
         self.assertEqual(worker.tick(start), 0)
-        self.assertFalse(self.pm.has_due(start))
+        self.assertEqual(release_week(self.db, self.users["head"], 1405, 7, 3, start), 0)
         late = self.pending("sm", deadline)
         self.assertEqual(late["counts"]["unassignedOverdue"], 26)
         self.assertTrue(all(item["pmOverdue"] and item["pmOverdueDays"] == 1 for item in late["items"]))
 
-    def test_worker_restart_recovers_a_moved_ten_month_visit_once_for_the_correct_owner(self):
+    def test_moved_ten_month_visit_waits_for_head_after_restart_and_reaches_correct_owner_once(self):
         rule = dict(mode="source-period", unit="month", interval=10, anchorYear=1405,
                     anchorMonth=7, week=1, meterPolicy="calendar-only", overrides=[
                         dict(year=1406, month=5, week=1, selected=False),
@@ -96,20 +99,25 @@ class ScheduledInboxPostgresqlTests(unittest.TestCase):
         moved = cal.get_week(1406, 5, 3)
         following = cal.get_week(1407, 3, 1)
         worker = self.worker()
-        self.assertEqual(worker.tick(initial.utc_window()[0]), 1)
+        head = self.users["head"]
+        self.assertEqual(worker.tick(initial.utc_window()[0]), 0)
+        self.assertEqual(release_week(self.db, head, 1405, 7, 1, initial.utc_window()[0]), 1)
         self.assertEqual(worker.tick(original.utc_window()[0]), 0)
+        self.assertEqual(release_week(self.db, head, 1406, 5, 1, original.utc_window()[0]), 0)
         self.assertEqual(worker.tick(moved.utc_window()[0] - timedelta(microseconds=1)), 0)
         worker.stop()
         resumed = self.worker()
         monday = moved.utc_window()[0] + timedelta(days=2)
-        self.assertEqual(resumed.tick(monday), 1)
         self.assertEqual(resumed.tick(monday), 0)
+        self.assertEqual(release_week(self.db, head, 1406, 5, 3, monday), 1)
+        self.assertEqual(release_week(self.db, head, 1406, 5, 3, monday), 0)
         self.assertEqual(self.pending("sm", monday)["total"], 0)
         inbox = self.pending("se", monday)
         self.assertEqual([item["workDate"] for item in inbox["items"]],
                          [initial.start_date.isoformat(), moved.start_date.isoformat()])
         self.assertEqual(inbox["counts"]["overdue"], 1)
-        self.assertEqual(resumed.tick(following.utc_window()[0]), 1)
+        self.assertEqual(resumed.tick(following.utc_window()[0]), 0)
+        self.assertEqual(release_week(self.db, head, 1407, 3, 1, following.utc_window()[0]), 1)
         self.assertEqual(self.pending("se", following.utc_window()[0])["total"], 3)
 
     def test_exact_day_visit_is_not_issued_early_on_saturday(self):
@@ -124,19 +132,26 @@ class ScheduledInboxPostgresqlTests(unittest.TestCase):
             date = monday + timedelta(days=15 * i)
             start = cal.utc_boundary(date)
             self.assertEqual(worker.tick(start - timedelta(microseconds=1)), 0)
-            self.assertEqual(worker.tick(start), 1)
+            self.assertEqual(worker.tick(start), 0)
+            y, m, d = cal.to_persian(date)
+            slot = min(4, (d - 1) // 7 + 1)
+            self.assertEqual(release_week(self.db, self.users["head"], y, m, slot,
+                                          start - timedelta(microseconds=1)), 0)
+            self.assertEqual(release_week(self.db, self.users["head"], y, m, slot, start), 1)
             self.assertEqual(self.pending("sm", start)["items"][-1]["workDate"], date.isoformat())
 
     def test_current_filter_excludes_overdue_rows_and_preserves_supervisor_scope(self):
         self.schedule("بازدید متوالی", slots=[dict(month=7, week=1), dict(month=7, week=2)])
         worker = self.worker()
         start, deadline = cal.get_week(1405, 7, 1).utc_window()
-        self.assertEqual(worker.tick(start), 1)
+        self.assertEqual(worker.tick(start), 0)
+        self.assertEqual(release_week(self.db, self.users["head"], 1405, 7, 1, start), 1)
         supervisor = self.users["sm"]
         first = self.pm.tasks(supervisor, view="current", instant=deadline - timedelta(microseconds=1))
         self.assertEqual((first["total"], first["counts"]["current"]), (1, 1))
         self.assertEqual(self.pm.tasks(supervisor, view="current", instant=deadline)["total"], 0)
-        self.assertEqual(worker.tick(deadline), 1)
+        self.assertEqual(worker.tick(deadline), 0)
+        self.assertEqual(release_week(self.db, self.users["head"], 1405, 7, 2, deadline), 1)
         current = self.pm.tasks(supervisor, view="current", instant=deadline)
         self.assertEqual(current["counts"]["pending"], 2)
         self.assertEqual(current["counts"]["overdue"], 1)

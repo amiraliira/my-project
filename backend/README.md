@@ -128,7 +128,7 @@ Expect HTTP 200 JSON with `version: 2.0.0rc13`, `apiVersion: 8`, `schemaVersion:
 
 Check `/api/health` for client compatibility. Check `/api/ready` for a new read-only PostgreSQL connection, the current core marker and access to core relations. A ready instance returns HTTP 200 with `{"status":"ready"}`. Unavailable returns HTTP 503. Probes use two slots per worker, a connection timeout capped at five seconds and a 1.5-second statement timeout. Avoid polling from every client.
 
-The readiness endpoint is independent of optional OEE. Use `python -B tools/check_database.py` for the detailed read-only diagnosis. The Settings page shows OEE installation status and the last successful PM scheduler scan for authorized roles. A restart resets the in-memory scan timestamp. A timed-out automatic archive integrity check is retried after 10, 20, 40 and then 60 minutes at most between checks. The regular backup deadline takes priority.
+The readiness endpoint is independent of optional OEE. Use `python -B tools/check_database.py` for the detailed read-only diagnosis. The Settings page shows OEE installation status and the last successful legacy interval-order scan for authorized roles. A restart resets the in-memory scan timestamp. A timed-out automatic archive integrity check is retried after 10, 20, 40 and then 60 minutes at most between checks. The regular backup deadline takes priority.
 
 ## 5. Run detached and inspect logs
 

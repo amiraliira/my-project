@@ -7,7 +7,8 @@ import { SheetTables, SourceCellText } from './PmLibrary';
 import type { PmTemplate } from './PmLibrary';
 import { isChief } from './permissions';
 import { canConfirmReview, pmChangeNames, pmChangeStatuses } from './pmGovernance';
-import { pmMonths } from './pmSchedule';
+import { pmMonths, recurrenceLabel } from './pmSchedule';
+import type {PmRecurrence} from './pmSchedule';
 import type { PmChange, PlanReview, ReviewChoices, ReviewGroup } from './pmGovernance';
 import { DataTable, Empty, ErrorBox, Field, Loading, Modal, dateFa, errorText, num, useResource } from './ui';
 import './pm-governance.css';
@@ -176,7 +177,7 @@ function GroupValue({group, data, context}: {group: ReviewGroup; data: Record<st
 }
 
 function ChangeFields({ payload, before, context, label: valueLabel = 'پیشنهادی' }: { label?: string; payload: Record<string, unknown>; before?: Record<string, unknown> | null; context: PageProps }) {
- const labels: Record<string, string> = { title: 'نام برگه', hall: 'سالن', specialty: 'واحد مسئول', period: 'دورهٔ بازدید', formCode: 'کد فرم', startDate: 'شروع اعتبار', issueFromDate: 'شروع صدور', active: 'صدور خودکار', mappingConfirmed: 'تأیید تطبیق', assetId: 'تجهیز', supervisorId: 'سرپرست' };
+ const labels: Record<string, string> = { title: 'نام برگه', hall: 'سالن', specialty: 'واحد مسئول', period: 'دورهٔ بازدید', formCode: 'کد فرم', startDate: 'شروع اعتبار', issueFromDate: 'شروع صدور', active: 'فعال بودن برنامه', mappingConfirmed: 'تأیید تطبیق', assetId: 'تجهیز', supervisorId: 'سرپرست' };
  const fields = Object.entries(labels).filter(([key]) => key in payload);
  return <>{fields.length > 0 && <div className="table-wrap"><table className="pm-change-fields"><thead><tr><th>مشخصه</th>{before && <th>پیش از درخواست</th>}<th>{valueLabel}</th></tr></thead><tbody>{fields.map(([key, label]) => <tr key={key}><th>{label}</th>{before && <td><ReviewValue name={key} value={before[key]} context={context}/></td>}<td><ReviewValue name={key} value={payload[key]} context={context}/></td></tr>)}</tbody></table></div>}{payload.recurrence != null && <div className="pm-change-diff"><b>دورهٔ انجام</b>{before && <div><small>پیش از درخواست</small><div><RecurrenceSummary recurrence={before.recurrence}/></div></div>}<div><small>{valueLabel}</small><div><RecurrenceSummary recurrence={payload.recurrence}/></div></div></div>}{Array.isArray(payload.slots) && <div className="pm-change-diff"><b>نوبت‌های سالانه</b>{before && <div><small>پیش از درخواست</small><p><SlotsSummary slots={before.slots}/></p></div>}<div><small>{valueLabel}</small><p><SlotsSummary slots={payload.slots}/></p></div></div>}{Array.isArray(payload.groupMemberCodes) && <details className="pm-source-details" open><summary>دستگاه‌های گروه ({num(payload.groupMemberCodes.length, 0)})</summary><p dir="ltr">{payload.groupMemberCodes.join('، ')}</p></details>}</>;
 }
@@ -199,9 +200,9 @@ function RecurrenceSummary({ recurrence }: { recurrence: unknown }) {
  const value = recurrence as Record<string, unknown>;
  return <>
   {value.mode!=='source-period'?<>هفته‌های مشخص تقویم سالانه{value.meterPolicy==='calendar-only'?' · مبنای تقویمی تأیید شده است':''}</>:
-   value.unit==='day'?<>هر {num(value.interval,0)} روز · اولین نوبت {dateFa(String(value.anchorDate))}</>:
-   <>هر {num(value.interval,0)} {value.unit==='week'?'هفته':'ماه'} · سال {num(value.anchorYear,0)}، ماه {pmMonths[Number(value.anchorMonth)-1]}، هفتهٔ {num(value.week,0)}</>}
+   value.unit==='day'?<>هر {num(value.interval,0)} روز تقویمی · اولین نوبت {dateFa(String(value.anchorDate))}</>:
+   <>{recurrenceLabel(value as unknown as PmRecurrence)} · سال {Number(value.anchorYear).toLocaleString('fa-IR',{useGrouping:false})}، ماه {pmMonths[Number(value.anchorMonth)-1]}، هفتهٔ {num(value.week,0)}</>}
   {value.mode==='source-period' && !!value.meterPolicy && <div>{value.meterPolicy==='calendar-only' ? 'مبنای تقویمی' : value.meterPolicy==='meter-only' ? 'ساعت کارکرد' : 'اولین موعد تقویمی یا ساعت کارکرد'}</div>}
-  {Array.isArray(value.overrides)&&value.overrides.map(item=><div key={[item.year,item.month,item.week].join('-')}>{num(item.year,0)}، {pmMonths[Number(item.month)-1]}، هفتهٔ {num(item.week,0)} · {item.selected?'افزودن':'حذف'}</div>)}
+  {Array.isArray(value.overrides)&&value.overrides.map(item=><div key={[item.year,item.month,item.week].join('-')}>{Number(item.year).toLocaleString('fa-IR',{useGrouping:false})}، {pmMonths[Number(item.month)-1]}، هفتهٔ {num(item.week,0)} · {item.selected?'افزودن':'حذف'}</div>)}
  </>;
 }

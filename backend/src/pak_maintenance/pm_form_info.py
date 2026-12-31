@@ -84,13 +84,35 @@ def family(template):
 def family_label(value): return {"pumps":"پمپ‌ها","tanks":"مخازن","lubrication":"سرویس و روانکاری","control":"کنترل اسناد"}.get(value,"دستگاه‌ها")
 
 
-def period_label(value): return {"weekly":"هفتگی","monthly":"ماهانه","bimonthly":"دوماهه","quarterly":"سه‌ماهه","six-monthly":"شش‌ماهه","ten-monthly":"ده‌ماهه","annual":"سالانه","multi-year":"دوره بلندمدت","other-monthly":"سایر دوره‌های ماهانه","day-interval":"دوره برحسب روز"}.get(value,"بدون دوره اجرایی")
+def period_label(value):
+    if value.startswith("weeks-"):
+        number = value[6:].translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
+        return f"هر {number} هفته"
+    return {
+        "weekly": "هفتگی", "biweekly": "دو هفته‌ای (۱۵ روزه)", "monthly": "ماهانه",
+        "six-weekly": "شش هفته‌ای (۴۵ روزه)", "bimonthly": "دوماهه", "quarterly": "سه‌ماهه",
+        "four-monthly": "چهارماهه", "five-monthly": "پنج‌ماهه", "six-monthly": "شش‌ماهه",
+        "seven-monthly": "هفت‌ماهه", "eight-monthly": "هشت‌ماهه", "nine-monthly": "نه‌ماهه",
+        "ten-monthly": "ده‌ماهه", "eleven-monthly": "یازده‌ماهه", "annual": "سالانه",
+        "multi-year": "دوره بلندمدت", "other-monthly": "سایر دوره‌های ماهانه",
+        "day-interval": "روز دقیق",
+    }.get(value, "بدون دوره اجرایی")
+
+
+def period_conflict(declarations):
+    periods = [read_period(d["text"]) for d in declarations if (d.get("text") or "").strip()]
+    return any(p.conflict for p in periods) or len({p.signature() for p in periods}) > 1
 
 
 def hall_order(value): return {"فرآیند":0,"فرایند":0,"شیر":1,"ماست":2,"خامه و کره":3,"تأسیسات":4,"تاسیسات":4,"اداری":5}.get(value,6)
 
 
-def period_order(form): return 0 if form.get("periodClass")=="weekly" else form["intervalDays"]/30 if form.get("intervalDays") is not None else form.get("intervalMonths") if form.get("intervalMonths") is not None else 10000
+def period_order(form):
+    if form.get("intervalWeeks") is not None:
+        return form["intervalWeeks"]
+    if form.get("intervalDays") is not None:
+        return form["intervalDays"] / 7
+    return 10000
 
 
 def empty_pump_roster(template): return family(template)=="pumps" and not member_codes(template)
@@ -124,10 +146,10 @@ def apply_hall_projection(form,master_halls):
 
 def metadata(template):
     p=period(template); declarations=template.get("originalPeriodDeclarations",[])
-    signatures={tuple(read_period(d["text"]).json()[key] for key in ("periodClass","intervalMonths","intervalDays","meterHours","triggerKind")) for d in declarations if d.get("text")}
+    conflict = p.conflict or period_conflict(declarations)
     halls=list(dict.fromkeys(canonical_hall(d.get("hall","")) for d in template.get("originalHallDeclarations",[]) if canonical_hall(d.get("hall",""))))
     count=sum(1 for c in cells(template) if c.get("activity") is True and str(c.get("text","")).strip())
-    return dict(period=p.source_text,periodClass=p.period_class,periodLabel=period_label(p.period_class),periodInfo=p.json(),intervalMonths=p.interval_months,intervalDays=p.interval_days,meterHours=p.meter_hours,triggerKind=p.trigger_kind,periodSource="original-declaration" if declarations else "imported-period",sourcePeriodDeclarations=deepcopy(declarations),periodConflict=len(signatures)>1,family=family(template),familyLabel=family_label(family(template)),groupRosterEditable=empty_pump_roster(template) or template.get("workingRoster") is not None,sourceHall=template.get("hall",""),headerHall=halls[0] if len(halls)==1 else None,hallConflict=len(halls)>1,sourceHallDeclarations=deepcopy(template.get("originalHallDeclarations",[])),hasExecutableActivities=count>0,activityCount=count,nonCalendarBlockerCodes=non_calendar_blocker_codes(template))
+    return dict(period=p.source_text,periodClass=p.period_class,periodLabel=period_label(p.period_class),periodInfo=p.json(),intervalWeeks=p.interval_weeks,intervalMonths=p.interval_months,intervalDays=p.interval_days,meterHours=p.meter_hours,triggerKind=p.trigger_kind,periodSource="original-declaration" if declarations else "imported-period",sourcePeriodDeclarations=deepcopy(declarations),periodConflict=conflict,family=family(template),familyLabel=family_label(family(template)),groupRosterEditable=empty_pump_roster(template) or template.get("workingRoster") is not None,sourceHall=template.get("hall",""),headerHall=halls[0] if len(halls)==1 else None,hallConflict=len(halls)>1,sourceHallDeclarations=deepcopy(template.get("originalHallDeclarations",[])),hasExecutableActivities=count>0,activityCount=count,nonCalendarBlockerCodes=non_calendar_blocker_codes(template))
 
 
 def equipment_label(form,names=None):

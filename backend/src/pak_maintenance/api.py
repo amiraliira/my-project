@@ -17,7 +17,7 @@ from .security import COOKIE, require
 from .permissions import CHIEFS, PM_PROPOSERS, PERSONNEL_ADMINISTRATORS
 
 CAPABILITIES = (
-    "pm-year-weeks-v1", "pm-exact-days-v1",
+    "pm-manual-weekly-release-v1", "pm-completed-week-archive-v1", "pm-company-calendar-48-v1", "pm-year-weeks-v1", "pm-exact-days-v1",
     "personnel-activity-drilldown", "pm-routing-review", "maintenance-locations-v1",
     "work-categories-v1", "activity-reporting-v1",
     "pm-responsibility-cross-team",
@@ -399,13 +399,21 @@ class Api:
                               period_class=r.query.get("periodClass"), year=r.integer("year"), **extra)
             add("GET", "/api/pm/registry" + name, registry)
         add("POST", "/api/pm/stage-import", lambda r, u: s.pm.stage_import(u, self.config.seed_directory), roles=chiefs)
-        add("POST", "/api/pm/generate", lambda r, u: {"generated": s.pm.generate(actor=u)}, roles=("admin", *chiefs, "planner", "manager", "supervisor"))
+        from .pm_weekly_issue import WeeklyIssueService
+        weekly = WeeklyIssueService(s.db)
+        add("GET", "/api/pm/weekly-issue", lambda r, u: weekly.review(u, r.query.get("date")), roles=chiefs)
+        add("GET", "/api/pm/weekly-issue-summary", lambda r, u: weekly.summary(u), roles=chiefs)
+        add("GET", "/api/pm/weekly-issue/{id}", lambda r, u, id: weekly.preview(
+            u, id, r.query.get("date"), r.query.get("token")), roles=chiefs)
+        add("POST", "/api/pm/weekly-issue", lambda r, u: weekly.issue(u, r.json()), roles=chiefs)
         add("GET", "/api/pm/tasks", lambda r, u: s.pm.tasks(u, r.integer("page"), r.integer("pageSize"), r.boolean("overdue"), r.query.get("view")), registration=True)
         add("GET", "/api/pm/archive", lambda r, u: s.archive.list_page(u, **self.page(r),
             hall=r.query.get("hall"), asset_id=r.query.get("assetId"), template_id=r.query.get("templateId"),
             person_id=r.query.get("personId"), status=r.query.get("status"), from_date=r.query.get("from"),
-            to_date=r.query.get("to"), order_id=r.query.get("orderId")), roles=("planner",))
-        add("GET", "/api/pm/archive/{id}", lambda r, u, id: s.archive.detail(u, id), roles=("planner",))
+            to_date=r.query.get("to"), order_id=r.query.get("orderId"),
+            scheduled_year=r.integer("scheduledYear"), scheduled_month=r.integer("scheduledMonth"),
+            scheduled_week=r.integer("scheduledWeek")), roles=("planner", "head"))
+        add("GET", "/api/pm/archive/{id}", lambda r, u, id: s.archive.detail(u, id), roles=("planner", "head"))
         def archive_original(r, u, id):
             path, name = s.archive.original(u, id, self.config.seed_directory)
             return Result(file=Path(path), filename=Path(name.replace("\\", "/")).name, media_type="application/octet-stream")

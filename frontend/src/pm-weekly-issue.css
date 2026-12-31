@@ -1,0 +1,84 @@
+/* Keep the date, selection and final confirmation in the same PM dialog. */
+.modal-body.pm-weekly {
+  --pw-ink: #1b3853;
+  --pw-line: #cddce8;
+  --pw-faint: #f3f7fb;
+  --pw-secondary: #415f78;
+  font-size: 13px;
+  padding: 14px 20px;
+  color: var(--pw-ink);
+  line-height: 1.7;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pm-weekly :is(h3,p) {margin: 0 0 8px; color: var(--pw-ink)}
+.pm-weekly h3 {font-size: 15px; display:flex; gap:7px; align-items:center}
+.pm-weekly small {display:block; color:var(--pw-secondary); font-size:12px}
+.pm-weekly :is(.pw-stats,.pw-filter,.pw-nav,.pw-controls) {display:flex; align-items:center; flex-wrap:wrap; gap:6px}
+.pm-weekly .pw-nav {justify-content:space-between; gap:10px; margin-bottom:6px}
+.pm-weekly .pw-nav h3 {margin:0}
+.pm-weekly .pw-nav span {color:var(--pw-secondary); font-size:12px}
+.pm-weekly .pw-date {flex:1 1 232px; max-width:284px}
+.pm-weekly .pw-date select {padding:6px; min-height:36px; width:100%; min-width:0; color:var(--pw-ink)}
+.pm-weekly .pw-guide {margin-block:4px 10px; color:var(--pw-secondary); font-size:12px}
+.pm-weekly .pw-guide summary {width:fit-content; cursor:pointer; color:#1e5783}
+.pm-weekly .pw-note {color:#853711; background:#fff6e8; border-inline-start:3px solid #cb7424; padding:6px 12px}
+.pm-weekly .pw-filter {margin:10px 0}
+.pm-weekly .pw-filter .search {flex:1 1 200px; max-width:100%; min-width:0}
+.pm-weekly .pw-filter input {min-height:36px; padding-block:6px}
+.pm-weekly :is(.pw-stats>button,.pw-filter>[data-team]) {
+  display:inline-flex; align-items:center; justify-content:space-between; gap:8px;
+  border:1px solid var(--pw-line); border-radius:7px; padding:6px 10px;
+  background:var(--pw-faint); color:var(--pw-ink); font-size:12px;
+}
+.pm-weekly .pw-stats>button {flex:1 0 auto}
+.pm-weekly .pw-stats b {font-size:16px}
+.pm-weekly .pw-stats>button:disabled {opacity:1; color:#567189; background:#fff}
+.pm-weekly :is(.pw-stats,.pw-filter)>button[aria-pressed=true] {background:#164f7a; border-color:#164f7a; color:white}
+.pm-weekly .pw-filter>[data-team]::before {content:''; display:block; width:9px; height:9px; border-radius:50%; background:#8798a9}
+.pm-weekly .pw-filter>[data-team=electrical]::before {background:#ebc137}
+.pm-weekly .pw-filter>[data-team=mechanical]::before {background:#5aaa71}
+.pm-weekly .pw-filter>[data-team=utilities]::before {background:#e29243}
+.pm-weekly .pw-table {border:1px solid var(--pw-line); border-radius:8px}
+.pm-weekly .pw-row {display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1.1fr) minmax(0,1fr) minmax(120px,auto); align-items:center; gap:8px; padding:9px 12px}
+.pm-weekly .pw-row + .pw-row {border-top:1px solid #dfe8ef}
+.pm-weekly .pw-row[data-picked=true] {background:#edf7ff; box-shadow:inset -3px 0 #347ab1}
+.pm-weekly .pw-row label {display:flex; align-items:center; gap:10px; margin:0; color:var(--pw-ink); cursor:pointer}
+.pm-weekly .pw-row input[type=checkbox] {width:17px; height:17px; min-height:0; flex:none; margin:0; accent-color:#166796}
+.pm-weekly .pw-row strong {font-weight:600; color:var(--pw-ink)}
+.pm-weekly .pw-row em {font-style:normal; color:#984319; font-size:12px}
+.pm-weekly .pw-header {background:var(--pw-faint); font-size:12px; font-weight:600; border-radius:8px 8px 0 0}
+.pm-weekly .pw-header>span:last-child {text-align:center}
+.pm-weekly .pw-actions {display:flex; flex-wrap:wrap; align-items:center; gap:10px; justify-content:center}
+.pm-weekly .pw-actions button {font-size:12px}
+.pm-weekly .pw-state {display:inline-block; font-size:12px; line-height:1.75; padding:1px 8px; border-radius:5px; background:#e9eff6; color:#425d76}
+.pm-weekly .pw-ready {background:#dbf4eb; color:#125846}
+.pm-weekly .pw-issued {background:#dfedf9; color:#144f78}
+.pm-weekly .pw-blocked {background:#ffedda; color:#8c3d13}
+.pm-weekly .pw-empty {text-align:center; padding:22px}
+.modal-footer.pw-footer {flex-wrap:wrap; gap:8px; padding-block:12px}
+.pw-footer>span {margin-inline-end:auto; font-size:13px; font-weight:600; color:#204665}
+.pm-weekly .pw-confirm-list {padding-inline-start:20px; margin:0}
+.pm-weekly .pw-confirm-list li {border-top:1px solid var(--pw-line); padding:8px 0}
+.pm-weekly .pw-confirm-list span {color:#13553f}
+
+@media(max-width:760px) {
+  .modal-body.pm-weekly {padding:12px}
+  .pm-weekly .pw-date {max-width:none; flex-basis:100%}
+  .pm-weekly .pw-controls {width:100%}
+  .pm-weekly .pw-controls .button {flex:1 1 auto; padding:6px}
+  .pm-weekly .pw-stats>button {font-size:12px; padding:4px 8px}
+  .pm-weekly .pw-filter .search {flex-basis:100%}
+  .pm-weekly .pw-filter>[data-team] {flex:1 1 auto}
+  .pm-weekly .pw-row {grid-template-columns:1fr 1fr; padding:10px}
+  .pm-weekly .pw-row label, .pm-weekly .pw-actions {grid-column:1/-1}
+  .pm-weekly .pw-actions {justify-content:flex-start; gap:16px}
+  .pm-weekly .pw-header>span {display:none}
+  .modal-footer.pw-footer {justify-content:space-between; padding:8px 12px}
+  .pw-footer>span {flex:1 0 100%; font-size:12px}
+}
+
+body.pak-enterprise .management-shell .modal-footer.pw-footer .button.primary:not(:disabled) {
+ background:#115cac; color:white; border-color:#115cac; transition:none;
+}
+body.pak-enterprise .management-shell .modal-footer.pw-footer .button.primary:not(:disabled):hover { background:#0e4b90 }

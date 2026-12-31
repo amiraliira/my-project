@@ -7,6 +7,7 @@ import unittest
 from uuid import uuid4
 
 from pg_test_support import fresh_database
+from pm_test_issue import release_week
 from pak_maintenance.common import ApiError, User
 from pak_maintenance.database import Database
 from pak_maintenance.pm_activity_structure import apply_activity_structure, describe_activity_structure, _grid
@@ -136,7 +137,7 @@ class PmActivityPublicationTests(unittest.TestCase):
     def test_publication_preserves_issued_revision_and_source_result_ids(self):
         instant = datetime(2026, 10, 10, 8, tzinfo=timezone.utc)
         self.pm.edit_plan(self.head, self.template["planId"], dict(version=1, reason="فعال‌سازی آزمایشی", assetId="asset", supervisorId="supervisor", startDate="2026-09-23", slots=[dict(month=7, week=1)], active=True, mappingConfirmed=True), instant)
-        self.pm.generate(instant)
+        self.assertEqual(release_week(self.db, self.head, 1405, 7, 1, instant), 1)
         changed = self.pm.edit_template(self.head, self.template["id"], self.payload())
         self.assertEqual(changed["version"], 2)
         with self.db.connect() as c:

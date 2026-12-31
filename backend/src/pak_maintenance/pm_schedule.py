@@ -1,5 +1,5 @@
 """PM recurrence on exact Tehran dates or company calendar weeks."""
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 import re
 from .common import ApiError
 from datetime import date
@@ -7,6 +7,26 @@ from . import pm_calendar as cal
 from .pm_calendar import MonthSlot, get_week
 
 _DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+
+
+# The factory uses 12 Persian months of four planning weeks. These specific
+# names on source sheets are labels, not durations measured in 24-hour days.
+# Persisted unit="day" rules, including 15 and 45, are always literal dates.
+DAY_ALIASES = {15: 2, 30: 4, 45: 6, 60: 8, 90: 12}
+_WEEK_CLASSES = {
+    1: "weekly", 2: "biweekly", 4: "monthly", 6: "six-weekly", 8: "bimonthly",
+    12: "quarterly", 16: "four-monthly", 20: "five-monthly", 24: "six-monthly",
+    28: "seven-monthly", 32: "eight-monthly", 36: "nine-monthly", 40: "ten-monthly",
+    44: "eleven-monthly", 48: "annual",
+}
+_NUMBERS = {
+    "یک": 1, "دو": 2, "سه": 3, "چهار": 4, "پنج": 5, "شش": 6, "هفت": 7, "هشت": 8,
+    "نه": 9, "ده": 10, "یازده": 11, "دوازده": 12, "پانزده": 15, "بیست": 20,
+    "سی": 30, "چهل و پنج": 45, "شصت": 60, "نود": 90,
+}
+_COUNT_UNIT = re.compile(
+    r"(?<![\w.+-])(\d+|" + "|".join(_NUMBERS) + r")\s*(هفته|هفتگی|ماه|سال|روز|ساعت)"
+)
 
 
 @dataclass(frozen=True)
@@ -17,34 +37,51 @@ class PeriodInfo:
     interval_days: int | None
     meter_hours: int | None
     source_text: str
+    interval_weeks: int | None = None
+    conflict: bool = False
 
     def json(self):
-        return dict(zip(("periodClass", "triggerKind", "intervalMonths", "intervalDays", "meterHours", "sourceText"), asdict(self).values()))
+        return dict(periodClass=self.period_class, triggerKind=self.trigger_kind,
+                    intervalMonths=self.interval_months, intervalDays=self.interval_days,
+                    intervalWeeks=self.interval_weeks, meterHours=self.meter_hours,
+                    sourceText=self.source_text)
+
+    def signature(self):
+        # Different spellings of one planning cadence are compatible. A meter
+        # condition is independent and must not disappear during comparison.
+        return (self.interval_weeks, self.interval_days if self.interval_weeks is None else None,
+                self.meter_hours, self.trigger_kind)
 
 
 def read_period(original: str) -> PeriodInfo:
-    text = original.translate(_DIGITS).replace("\u200c", " ").replace("سالیانه", "سالانه")
-    def number(pattern):
-        match = re.search(pattern, text)
-        return int(match.group(1)) if match else None
-    hours, months, days = number(r"(\d+)\s*ساعت"), number(r"(\d+)\s*ما[هه]"), number(r"(\d+)\s*روز")
-    if months is None:
-        for literal, count in (("یک",1),("دو",2),("سه",3),("چهار",4),("شش",6),("هفت",7),("ده",10),("دوازده",12)):
-            if re.search(r"(?<!\w)" + literal + r"\s*ما[هه]", text):
-                months = count
-                break
-    if "ماهانه" in text: months = 1
-    if "سالانه" in text: months = 12
-    years = number(r"(\d+)\s*سال")
-    if years is not None: months = years * 12
-    if "یک سال و نیم" in text: months = 18
-    if days is None and re.search(r"چهل\s*و\s*پنج\s*روز", text): days = 45
-    if days is None and re.search(r"پانزده\s*روز", text): days = 15
-    weekly = "هفتگی" in text or re.fullmatch(r"(?:هر\s*)?\d+\s*هفته(?: ای)?", text.strip()) is not None
-    category = "weekly" if weekly else {1:"monthly",2:"bimonthly",3:"quarterly",6:"six-monthly",10:"ten-monthly",12:"annual"}.get(months)
-    if category is None: category = "multi-year" if months and months > 12 else "other-monthly" if months and months > 0 else "day-interval" if days is not None else "unknown"
-    calendar = weekly or months is not None or days is not None
-    return PeriodInfo(category, "calendar-and-meter" if hours is not None and calendar else "meter" if hours is not None else "calendar" if calendar else "unknown", months, days, hours, original)
+    text = original.translate(_DIGITS).replace("\u200c", " ").replace("ي", "ی").replace("ك", "ک")
+    text = " ".join(text.replace("سالیانه", "سالانه").split())
+    text = re.sub(r"(?<!\w)(?:1|یک)\s*سال\s*و\s*نیم", "18 ماه", text)
+    text = re.sub(r"(?<!\w)هر\s+(?=(?:هفته|ماه|سال)(?!\w))", "1 ", text)
+    text = re.sub(r"(?<!\w)هفتگی", "1 هفته", text)
+    text = re.sub(r"(?<!\w)ماهانه", "1 ماه", text)
+    text = re.sub(r"(?<!\w)سالانه", "1 سال", text)
+    numbers = {"روز": set(), "هفته": set(), "ماه": set(), "ساعت": set()}
+    for raw, unit in _COUNT_UNIT.findall(text):
+        amount = int(raw) if raw.isdecimal() and len(raw) <= 9 else _NUMBERS.get(raw, 0)
+        if unit == "سال":
+            unit, amount = "ماه", amount * 12
+        elif unit == "هفتگی":
+            unit = "هفته"
+        numbers[unit].add(amount)
+    days, weeks, months, hours = (min(numbers[k], default=None) for k in ("روز", "هفته", "ماه", "ساعت"))
+    candidates = {value for value in (weeks, months * 4 if months else None, DAY_ALIASES.get(days))
+                  if value is not None}
+    conflict = (any(len(values) > 1 or 0 in values for values in numbers.values())
+                or len(candidates) > 1 or bool(candidates and days is not None and days not in DAY_ALIASES))
+    slots = next(iter(candidates)) if candidates and not conflict else None
+    if slots is not None:
+        category = _WEEK_CLASSES.get(slots, "multi-year" if months and months > 12 else f"weeks-{slots}")
+    else:
+        category = "day-interval" if days is not None and not conflict else "unknown"
+    calendar = days is not None or slots is not None
+    kind = ("calendar-and-meter" if calendar else "meter") if hours is not None else ("calendar" if calendar else "unknown")
+    return PeriodInfo(category, kind, months, days, hours, original, slots, conflict)
 
 
 # Schema 13 permits four immutable occurrence keys per Persian month. The
@@ -53,16 +90,28 @@ MIN_DAYS, MAX_DAYS = 10, 3650
 
 
 def suggestion(period):
-    if period.interval_days is not None:
-        if MIN_DAYS <= period.interval_days <= MAX_DAYS and period.interval_months is None and period.period_class != "weekly":
-            return dict(unit="day", interval=period.interval_days)
+    if period.conflict:
         return None
-    if period.period_class == "weekly":
-        count = re.search(r"(\d+)\s*هفته", period.source_text.translate(_DIGITS))
-        interval = int(count.group(1)) if count else 1
-        return dict(unit="week", interval=interval) if 1 <= interval <= 48 else None
     if period.interval_months is not None and 1 <= period.interval_months <= 120:
         return dict(unit="month", interval=period.interval_months)
+    if period.interval_weeks is not None and 1 <= period.interval_weeks <= 48:
+        return dict(unit="week", interval=period.interval_weeks)
+    if period.interval_days is not None and MIN_DAYS <= period.interval_days <= MAX_DAYS:
+        return dict(unit="day", interval=period.interval_days)
+    return None
+
+
+def rule_weeks(rule):
+    """Return the interval of a stored periodic rule in company week slots."""
+    if not rule or rule.get("mode", "source-period") != "source-period":
+        return None
+    interval = rule.get("interval")
+    if type(interval) is not int or interval <= 0:
+        return None
+    if rule.get("unit") == "week":
+        return interval
+    if rule.get("unit") == "month":
+        return interval * 4
     return None
 
 
@@ -207,15 +256,38 @@ def slots_for_month(plan, year, month):
     return [w.slot for w in windows_for_month(plan, year, month)]
 
 
-def year_slots(plan, year):
-    result = []
+def year_projection(plan, year, issued=()):
+    """Return the editable pattern and the actual calendar side by side.
+
+    Editing a rule changes future visits only. Frozen issued visits win their
+    original keys, including legacy exact days. An inactive draft still shows
+    its proposed pattern and cannot trigger issuance.
+    """
+    result, due = [], {}
+    start = date.fromisoformat(plan["startDate"]) if plan.get("active") and plan.get("startDate") else None
+    effective = (cal.parse_utc(plan["effectiveFromUtc"])
+                 if plan.get("active") and plan.get("effectiveFromUtc") else None)
     for month in range(1, 13):
         for window in windows_for_month(plan, year, month):
             slot = dict(month=month, week=window.slot.ordinal)
             if day_period(plan):
                 slot.update(startDate=window.start_date.isoformat(), day=cal.to_persian(window.start_date)[2])
             result.append(slot)
-    return result
+            if start and window.start_date < start:
+                continue
+            if effective and cal.utc_boundary(window.start_date) < effective:
+                continue
+            due[month, window.slot.ordinal] = dict(month=month, week=window.slot.ordinal,
+                                                   startDate=window.start_date.isoformat(), issued=False)
+    for row in issued:
+        month, week = row["month"], row["week"]
+        issued_on = cal.tehran_date(cal.parse_utc(row["start_utc"]))
+        due[month, week] = dict(month=month, week=week, startDate=issued_on.isoformat(), issued=True)
+    return result, [due[key] for key in sorted(due)]
+
+
+def year_slots(plan, year):
+    return year_projection(plan, year)[0]
 
 
 def non_calendar_blocker_codes(template):

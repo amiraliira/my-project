@@ -105,9 +105,6 @@ def compose(config):
 
 class Scheduler:
     """Serial software scheduler; occurrence keys also prevent cross-process duplication."""
-    # Each transaction scans at most 25 plans and emits at most 100 visits.
-    # Drain normal plant-wide due dates in one pass, bounding exceptional catch-up.
-    PM_BATCHES_PER_TICK = 50
 
     def __init__(self, services, enabled=True):
         self.services, self.enabled = services, enabled
@@ -131,16 +128,8 @@ class Scheduler:
         return count
 
     def _issue(self, instant: datetime) -> int:
-        issued = 0
-        for _ in range(self.PM_BATCHES_PER_TICK):
-            if self._stop.is_set() or not self.services.pm.has_due(instant):
-                break
-            # A scan can advance 25 cursors without issuing any visits. There
-            # may still be a due visit in the next batch.
-            issued += self.services.pm.generate(instant)
-        if not self._stop.is_set():
-            issued += self.services.work.generate_pm()
-        return issued
+        # This worker serves legacy interval orders only. PM sheets require head approval.
+        return 0 if self._stop.is_set() else self.services.work.generate_pm()
 
     @staticmethod
     def _next_delay(started, finished):

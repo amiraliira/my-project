@@ -11,8 +11,8 @@ def can_view_personnel_reports(user):
 
 
 def may_view_pm_archive(user):
-    """The dedicated audit archive belongs solely to the PM/NET planner."""
-    return bool(user and user.active and user.role == "planner")
+    """The planner sees revisions. The technical head sees completed forms only."""
+    return bool(user and user.active and user.role in ("planner", "head"))
 
 
 def can_view_grades(user, specialty=None):

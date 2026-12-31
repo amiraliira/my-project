@@ -1,5 +1,19 @@
 # Changelog
 
+## R6-PM.3 — Head review and weekly archive
+
+- Retain the R6-PM.2 calendar. Compute eligible visits on demand in Tehran time. Only the technical head can select and confirm a batch. A supervisor change in the weekly preview applies to that visit alone.
+- Separate setup from dispatch. Neither activation, retries nor the background worker issues weekly sheets. Remove the former bulk API and service command. Disable any locally scheduled copy of the old bulk command before upgrading.
+- Keep the original planning month and week on completed sheets. Show final approved records to the head and keep submission history available to the planner.
+- Deploy both halves together. API 8, core 13, optional OEE 1 and runtime dependencies stay unchanged.
+
+## R6-PM.2 — 48-week PM calendar
+
+- Show each PM form once by default, with a separate equipment view. Distinguish proposed, scheduled and issued visits.
+- Interpret 15, 30, 45, 60 and 90 days on source forms as 2, 4, 6, 8 and 12 planning weeks. Preserve stored exact dates, manual weeks, year-specific exceptions and issued visits.
+- Compare an eligible single-equipment plan with a private reference in the browser. Review changes in a draft before saving. See [PM scheduling](docs/features.md#schedule-a-pm-form).
+- Keep API 8, PostgreSQL core 13 and optional OEE 1. No migration or PM reimport is required on verified core 13.
+
 ## rc13 revision 6 - Operational fixes and data continuity (2026-12-18)
 
 - Correct time and parts on a submitted report with its original archived equipment. Preserve its recorded hall and reject inconsistent targets.

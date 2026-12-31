@@ -394,6 +394,7 @@ class WorkflowCase(unittest.TestCase):
         self.assertEqual(dashboard["score"], all_report["totals"]["score"])
 
     def test_weekly_pm_owner_scope_and_fail_closed_without_pm_adapter(self):
+        from pm_test_issue import release_week
         from pak_maintenance.pm_service import PmService
         from pak_maintenance import pm_form_info
         from test_pm_service import INSTANT
@@ -406,7 +407,7 @@ class WorkflowCase(unittest.TestCase):
         pm.edit_plan(head, plan_id, dict(version=pm.plan(head, plan_id)["version"],
             reason="برنامهٔ آزمایشی", assetId="asset", supervisorId="sm", startDate="2026-09-23",
             slots=[dict(month=7, week=1)], active=True, mappingConfirmed=True), INSTANT)
-        self.assertEqual(pm.generate(INSTANT), 1)
+        self.assertEqual(release_week(self.db, head, 1405, 7, 1, INSTANT), 1)
         with self.db.connect() as c:
             identifier = c.scalar("SELECT order_id FROM pm_weekly_occurrences")
             cells = pm_form_info.cells(pm.issued_template(c, identifier))

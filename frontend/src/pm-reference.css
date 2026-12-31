@@ -1,0 +1,6 @@
+.pm-reference{margin-block:12px;background:#f3f8fc;border:1px solid #c0d6e7;border-radius:9px;color:#173f60;padding:10px 14px;font-size:.91rem;line-height:1.9}
+.pm-reference summary{cursor:pointer;color:#154e76;font-weight:650}
+.pm-reference p{margin-block:6px;color:#284763}
+.pm-reference input{max-width:100%;font:inherit;direction:ltr;margin-bottom:8px}
+.pm-reference input::file-selector-button{color:#143e64;border:1px solid #9ebad2;border-radius:6px;background:white;padding:5px 9px;cursor:pointer}
+.pm-reference [role=alert]{color:#973d1e}

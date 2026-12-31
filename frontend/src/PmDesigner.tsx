@@ -11,7 +11,9 @@ import {isPendingPmChange,usePmRequestKey} from './pmGovernance';
 import type {PmMutation} from './pmGovernance';
 import {isChief} from './permissions';
 
-const standardPeriods=['هفتگی','۱۵ روزه','۲۰ روزه','ماهانه','۴۵ روزه','دوماهه','سه‌ماهه','۱۵۰ روزه','شش‌ماهه','ده‌ماهه','سالانه'];
+import {templatePeriods} from './pmSchedule';
+
+const standardPeriods=templatePeriods.map(p=>p.value);
 const periodUnits={
  day:{label:'روز',min:10,max:3650},
  week:{label:'هفته',min:1,max:48},
@@ -37,7 +39,7 @@ export function PmDesigner({template,context,close,saved}:{template?:PmTemplate;
  const originalPeriod=template?.period||'ماهانه';
  const originalCustom=readCustomPeriod(originalPeriod);
  const [choice,setChoice]=useState(originalCustom?'custom':originalPeriod);
- const [unit,setUnit]=useState<PeriodUnit>(originalCustom?.unit||'day');
+ const [unit,setUnit]=useState<PeriodUnit>(originalCustom?.unit||'week');
  const [amount,setAmount]=useState(originalCustom?String(originalCustom.interval):'');
  const {label,min,max}=periodUnits[unit],interval=Number(periodDigits(amount.trim()));
  const custom=choice==='custom';
@@ -45,7 +47,7 @@ export function PmDesigner({template,context,close,saved}:{template?:PmTemplate;
  // A label-only change invalidates the plan mapping on the server. Keep the saved label when the cadence is unchanged.
  const period=!custom?choice:!validInterval?'':originalCustom?.unit===unit&&originalCustom.interval===interval
   ?originalPeriod:'هر '+interval.toLocaleString('fa-IR',{useGrouping:false})+' '+label;
- const intervalHint='عدد صحیح از '+num(min,0)+' تا '+num(max,0)+' '+label;
+ const intervalHint='عدد صحیح از '+num(min,0)+' تا '+num(max,0)+' '+label+(unit==='day'?'؛ ۱۵، ۳۰، ۴۵، ۶۰ و ۹۰ روز در تقویم به هفته تبدیل می‌شوند.':'');
  const[activities,setActivities]=useState<Activity[]>(()=>template?template.tables.flatMap(t=>t.rows.flatMap(r=>r.cells.filter(c=>c.activity).map(c=>({id:c.id,text:c.text,key:c.id})))):[{key:requestId(),text:''}]);
  const[reason,setReason]=useState(''),[preview,setPreview]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const requestPayload=usePmRequestKey(),proposed=!isChief(context.user.role),halls=context.boot.locations;
@@ -58,7 +60,7 @@ export function PmDesigner({template,context,close,saved}:{template?:PmTemplate;
   {preview?<><div className="pm-designer-paper"><h3>{title||'نام برگه'}</h3><p>{hall||'سالن'} · {specialty} · {period||'فاصلهٔ بازدید را بررسی کنید'}</p>{formCode&&<bdi dir="ltr">{formCode}</bdi>}<SheetTables sheet={sheet} renderCell={cell=><SourceCellText cell={cell}/>}/><p>مجری: یک نفر · تاریخ انجام · ساعت شروع و پایان</p></div><p className="pm-section-note">نتیجهٔ هر فعالیت و زمان کار را تکنسین هنگام انجام تکمیل می‌کند.</p></>:<fieldset disabled={busy}><div className={custom?"pm-form-grid pm-custom-grid":"pm-form-grid"}><Field label="نام برگه *"><input required maxLength={200} value={title} onChange={e=>setTitle(e.target.value)} placeholder="مثلاً بازدید پمپ‌های سالن ماست"/></Field><Field label="سالن *"><input required list="pm-designer-halls" maxLength={120} value={hall} onChange={e=>setHall(e.target.value)} placeholder="سالن را انتخاب یا وارد کنید"/><datalist id="pm-designer-halls">{halls.map(h=><option key={h} value={h}/>)}</datalist></Field><Field label="واحد فنی برگه *" hint="سرپرست انجام را در مرحلهٔ تنظیم برنامه تعیین کنید."><input required maxLength={200} value={specialty} readOnly={unitLocked} list={unitLocked?undefined:unitListId} onChange={e=>setSpecialty(e.target.value)} placeholder="واحد را انتخاب یا وارد کنید"/><datalist id={unitListId}>{units.map(unit=><option key={unit} value={unit}/>)}</datalist></Field>
     <Field label="دورهٔ بازدید">
      <select value={choice} onChange={e=>setChoice(e.target.value)}>
-      {standardPeriods.map(p=><option key={p}>{p}</option>)}
+      {templatePeriods.map(p=><option key={p.value} value={p.value}>{p.label}</option>)}
       {!originalCustom&&!standardPeriods.includes(originalPeriod)&&<option>{originalPeriod}</option>}
       <option value="custom">دورهٔ دیگر</option>
      </select>
@@ -71,7 +73,7 @@ export function PmDesigner({template,context,close,saved}:{template?:PmTemplate;
      </Field>
      <Field label={'هر چند '+label+'؟'} hint={intervalHint}>
       <input required inputMode="numeric" maxLength={4} value={amount} aria-invalid={!!amount&&!validInterval}
-       onChange={e=>setAmount(e.target.value)} placeholder={unit==='day'?'مثلاً ۶۰':unit==='week'?'مثلاً ۳':'مثلاً ۷'}/>
+       onChange={e=>setAmount(e.target.value)} placeholder={unit==='day'?'مثلاً ۲۰':unit==='week'?'مثلاً ۳':'مثلاً ۷'}/>
      </Field>
     </>}
     <Field label="کد برگه — اختیاری"><input dir="ltr" maxLength={80} value={formCode} onChange={e=>setFormCode(e.target.value)}/></Field></div><div className="pm-designer-activity-head"><h3>فعالیت‌های بازدید</h3><span>{num(activities.length,0)} فعالیت</span></div><div className="pm-designer-activities">{activities.map((a,i)=><div className="pm-designer-row" key={a.key}><span>{num(i+1,0)}</span><textarea required rows={2} maxLength={2000} aria-label={'شرح فعالیت '+num(i+1,0)} value={a.text} onChange={e=>setActivities(current=>current.map(x=>x.key===a.key?{...x,text:e.target.value}:x))} placeholder="شرح دقیق کاری که باید انجام شود"/><button type="button" className="button ghost small" aria-label={'حذف فعالیت '+num(i+1,0)} disabled={activities.length===1} onClick={()=>setActivities(current=>current.filter(x=>x.key!==a.key))}><Icon name="close" size={18}/></button></div>)}</div><button type="button" className="button secondary" disabled={activities.length>=200} onClick={()=>setActivities(current=>[...current,{key:requestId(),text:''}])}><Icon name="plus"/>افزودن فعالیت</button>{template&&<Field label="علت اصلاح *"><textarea required minLength={3} maxLength={2000} value={reason} onChange={e=>setReason(e.target.value)}/></Field>}<p className="pm-section-note">برگه پس از ساخت، پیش‌نویس است. در مرحلهٔ بعد، تجهیز، سرپرست و موعد انجام را مشخص کنید.</p></fieldset>}

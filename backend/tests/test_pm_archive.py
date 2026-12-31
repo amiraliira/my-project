@@ -15,6 +15,7 @@ from pak_maintenance.pm_archive_migration import upgrade_postgresql_v7
 from pak_maintenance import pm_form_info as info
 from test_pm_governance import PmGovernanceTests
 from test_pm_service import INSTANT
+from pm_test_issue import release_week
 
 
 class PmArchiveTests(unittest.TestCase):
@@ -27,7 +28,7 @@ class PmArchiveTests(unittest.TestCase):
     def prepared(self):
         template = self.pm.create_template(self.users['head'], self.design())
         self.pm.edit_plan(self.users['head'], template['planId'], dict(version=1, reason='تأیید آزمایشی', assetId='a', supervisorId='sm', startDate='2026-09-23', slots=[dict(month=7,week=1)], active=True, mappingConfirmed=True), INSTANT)
-        self.assertEqual(self.pm.generate(INSTANT), 1)
+        self.assertEqual(release_week(self.db, self.users['head'], 1405, 7, 1, INSTANT), 1)
         with self.db.transaction(write=False) as c:
             identifier = c.scalar('SELECT order_id FROM pm_weekly_occurrences')
         assigned = self.pm.assign(self.users['sm'], identifier, dict(version=1, assigneeId='tech'))
@@ -42,7 +43,54 @@ class PmArchiveTests(unittest.TestCase):
     def archive(self):
         return self.services.archive.list_page(self.users['planner'])
 
-    def test_only_planner_reads_archive_and_search_filters_are_effective(self):
+    def test_completed_archive_keeps_templates_separate_on_the_same_asset_and_week(self):
+        # Matching title, hall, equipment, specialty and week must never merge
+        # distinct forms. Follow the actual submission and approval workflow.
+        head, supervisor, technician = (self.users[k] for k in ('head', 'sm', 'tech'))
+        forms = []
+        for period in ('ماهانه', 'هفتگی'):
+            form = self.pm.create_template(head, self.design(period=period))
+            self.pm.edit_plan(head, form['planId'], dict(version=1, reason='تأیید آزمایشی',
+                assetId='a', supervisorId='sm', startDate='2026-09-23', slots=[dict(month=7,week=1)],
+                active=True, mappingConfirmed=True), INSTANT)
+            forms.append(form['id'])
+        self.assertEqual(release_week(self.db, head, 1405, 7, 1, INSTANT), 2)
+        with self.db.transaction(write=False) as c:
+            orders = {r['template_id']: r['order_id'] for r in c.query(
+                'SELECT template_id,order_id FROM pm_weekly_occurrences')}
+        for index, template in enumerate(forms):
+            identifier = orders[template]
+            body = self.pm.assign(supervisor, identifier, dict(version=1, assigneeId='tech'))
+            answer = ('سالم', 'روانکاری شد')[index]
+            body.update(description='بازدید کامل انجام شد', workDate='2026-09-26',
+                startTime=f'{8 + index:02}:00', endTime=f'{9 + index:02}:00',
+                participants=[dict(personId='tech', minutes=60)], parts=[], checklist=[],
+                pmResults={cell['id']:answer for cell in info.cells(body['pmSheet']) if cell.get('editable')})
+            saved = self.services.work.save(technician, body, identifier)
+            sent = self.services.work.submit(technician, identifier, saved['version'])
+            reviewed = self.services.work.decision(supervisor, identifier, dict(version=sent['version'],
+                decision='approve', grades=[dict(personId='tech', coefficient=Decimal('1.125'))]))
+            self.services.work.decision(head, identifier, dict(version=reviewed['version'],
+                decision='approve', participantScores=[dict(personId='tech', coefficient=Decimal('2.25'))]))
+        month = dict(status='completed', scheduledYear='1405', scheduledMonth='7')
+        for role in ('head', 'planner'):
+            def archive(**query):
+                return self.request('GET', '/api/pm/archive', role, query=query).payload
+            self.assertEqual(archive(**month, assetId='a')['weekCounts'], [2,0,0,0])
+            for index, template in enumerate(forms):
+                for period in (dict(status='completed'), month, dict(month, scheduledWeek='1')):
+                    result = archive(templateId=template, **period)
+                    self.assertEqual(result['total'], 1)
+                    if 'scheduledMonth' in period:
+                        self.assertEqual(result['weekCounts'], [1,0,0,0])
+                    entry, = result['items']
+                    self.assertEqual((entry['templateId'], entry['orderId']), (template, orders[template]))
+                detail = self.request('GET', '/api/pm/archive/' + entry['id'], role).payload
+                self.assertEqual(set(detail['results'].values()), {('سالم', 'روانکاری شد')[index]})
+                other = archive(**month, templateId=template, scheduledWeek='2')
+                self.assertEqual((other['items'], other['weekCounts']), ([], [1,0,0,0]))
+
+    def test_only_planner_reads_pending_archive_and_search_filters_are_effective(self):
         template, saved = self.prepared()
         self.assertEqual(self.archive()['total'], 0)
         with self.db.transaction() as c:
@@ -57,7 +105,11 @@ class PmArchiveTests(unittest.TestCase):
         for filters in (dict(q=submitted['number']),dict(q='PUMP-GROUP-SECOND'),dict(asset_id='group-member'),dict(person_id='tech'),dict(template_id=template['id']),dict(asset_id='a'),dict(hall='فرایند'),dict(from_date='2026-09-26',to_date='2026-09-26')):
             self.assertEqual(self.services.archive.list_page(self.users['planner'], **filters)['total'], 1)
         self.assertEqual(self.services.archive.list_page(self.users['planner'], q='%')['total'],0)
-        for actor in ('head','admin','manager','sm','se','tech'):
+        self.assertEqual(self.request('GET','/api/pm/archive','head').payload['total'],0)
+        self.assert_status(403,lambda:self.request('GET','/api/pm/archive','head',query={'status':'awaiting-approval'}))
+        self.assert_status(404,lambda:self.request('GET','/api/pm/archive/'+entry['id'],'head'))
+        self.assert_status(403,lambda:self.request('GET','/api/pm/archive/'+entry['id']+'/original','head'))
+        for actor in ('admin','manager','sm','se','tech'):
             for path in ('/api/pm/archive','/api/pm/archive/'+entry['id'],'/api/pm/archive/'+entry['id']+'/original'):
                 self.assert_status(403, lambda actor=actor,path=path:self.request('GET',path,actor))
         self.assertEqual(self.request('GET','/api/pm/archive','planner',query={'q':'ناموجود'}).payload['total'],0)
@@ -99,6 +151,30 @@ class PmArchiveTests(unittest.TestCase):
         encoded=dumps(latest)
         self.assertNotIn('coefficient',encoded);self.assertNotIn('participantScores',encoded)
         self.assertEqual(done['status'],'completed');self.assertIsNotNone(latest['entry']['approvedAt'])
+        # A corrected form belongs to its original scheduled slot, exactly
+        # once for the head. All historical versions remain with the planner.
+        query = {'scheduledYear':'1405','scheduledMonth':'7','scheduledWeek':'1'}
+        for role,total in [('planner',2),('head',1)]:
+            page=self.request('GET','/api/pm/archive',role,query=query).payload
+            self.assertEqual(page['weekCounts'],[total,0,0,0])
+            self.assertEqual(page['total'],total)
+            self.assertEqual(page['items'][0]['scheduledYear'],1405)
+        lookup=self.request('GET','/api/pm/archive/'+latest_id,'head').payload
+        self.assertEqual(lookup['results'],latest['results'])
+        self.assertEqual(lookup['revisionsTotal'],1)
+        self.assertNotIn(old_id,dumps(lookup))
+        self.assert_status(404,lambda:self.request('GET','/api/pm/archive/'+old_id,'head'))
+        self.assert_status(403,lambda:self.request('GET','/api/pm/archive/'+latest_id+'/original','head'))
+        self.assert_status(403,lambda:self.services.archive.original(self.users['head'],latest_id,self.directory))
+        for extra in ({'scheduledWeek':'2'},{'scheduledMonth':'8'},{'scheduledYear':'1406'},
+                      {'hall':'ناموجود'},{'from':'2026-09-27'}):
+            page=self.request('GET','/api/pm/archive','head',query={**query,**extra}).payload
+            self.assertEqual(page['total'],0)
+            self.assertEqual(page['weekCounts'],[1,0,0,0] if 'scheduledWeek' in extra else [0]*4)
+        for invalid in ({'scheduledWeek':'2'},{'scheduledYear':'1405'},
+                        {**query,'scheduledYear':'2026'},{**query,'scheduledMonth':'0'},
+                        {**query,'scheduledWeek':'5'},{**query,'scheduledMonth':'13'}):
+            self.assert_status(400,lambda:self.request('GET','/api/pm/archive','head',query=invalid))
 
     def test_concurrent_submission_commits_one_immutable_snapshot(self):
         _,saved=self.prepared()
@@ -200,6 +276,17 @@ class PmArchiveTests(unittest.TestCase):
             tracemalloc.start();result=call();_,peak=tracemalloc.get_traced_memory();tracemalloc.stop()
             samples[name]=round(statistics.median(elapsed),3);results[name]=result;peaks[name]=peak
         archive=results['archive'];self.assertEqual(archive['total'],10001);self.assertEqual(len(archive['items']),25)
+        # The synthetic rows share a work date, but the original planning
+        # slots differ. Calendar filters must use the issued keys.
+        day=self.services.archive.list_page(user,scheduled_year=1406,scheduled_month=10)
+        self.assertEqual((day['weekCounts'],day['total']),([1]*4,4))
+        for week in range(1,5):
+            page=self.services.archive.list_page(user,scheduled_year=1406,scheduled_month=10,scheduled_week=week)
+            self.assertEqual(page['weekCounts'],[1]*4)
+            self.assertEqual(page['total'],1)
+            self.assertEqual(page['items'][0]['scheduledWeek'],week)
+            self.assertEqual(page['items'][0]['scheduledMonth'],10)
+            self.assertEqual(page['items'][0]['workDate'],'2026-09-26')
         self.assertTrue(all('body' not in row and 'sheet' not in row and 'results' not in row for row in archive['items']))
         archive_bytes=len(dumps(archive).encode());old_bytes=len(dumps(results['workOrderList']).encode())
         self.assertLess(archive_bytes,old_bytes);self.assertLess(peaks['archive'],8*1024*1024)

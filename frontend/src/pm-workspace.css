@@ -146,3 +146,38 @@ body.pak-enterprise .management-shell .pm-hall-group .pm-form-card .pm-specialty
  body.pak-enterprise .management-shell .pm-workspace .page-header { flex-direction: row; flex-wrap: wrap; }
  body.pak-enterprise .management-shell .pm-workspace .page-header h1 { font-size: 19px; }
 }
+
+/* 48-week plant calendar. The tint identifies the team, the glyph the visit state. */
+.pm-calendar-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px;padding:14px 18px 0;font-size:13px}
+.pm-registry .pm-calendar-toolbar .pm-week-mode button{min-height:36px;padding-inline:14px;font-weight:600}
+.pm-registry-table.pm-calendar-quarter{min-width:100%}
+.pm-registry .pm-registry-legend{gap:8px 20px;font-size:13px}
+.pm-registry [data-team="electrical"]{--team-fill:#fff4ab;--team-accent:#e7c41c;--team-ink:#584800}
+.pm-registry [data-team="mechanical"]{--team-fill:#d7edcc;--team-accent:#82ba69;--team-ink:#21552f}
+.pm-registry [data-team="utilities"]{--team-fill:#f0cd93;--team-accent:#c58a35;--team-ink:#5a360c}
+.pm-registry [data-team="other"]{--team-fill:#e3edf6;--team-accent:#95afbf;--team-ink:#204260}
+.pm-registry .pm-registry-legend i[data-team],.pm-registry .pm-calendar-team{
+ background:var(--team-fill);color:var(--team-ink);border:1px solid var(--team-accent);border-radius:5px}
+.pm-registry .pm-calendar-team{display:inline-block;padding:3px 8px;font-weight:600}
+.pm-registry .pm-registry-legend i[data-team]{height:14px;width:14px}
+.pm-registry .pm-registry-table tr[data-team] td.pm-week-cell:is(.approved,.proposed,.issued) span{
+ display:flex;align-items:center;justify-content:center;min-height:29px;border-radius:4px;background:var(--team-fill);
+ color:var(--team-ink);font-weight:700;border:1px solid var(--team-accent);font-size:13px}
+.pm-registry .pm-registry-table tr[data-team] td.pm-week-cell.proposed span{border-style:dashed}
+.pm-registry .pm-registry-table tr[data-team] td.pm-week-cell.issued span{box-shadow:inset 0 -3px var(--team-accent)}
+.pm-registry .pm-registry-table tr[data-team] td.pm-week-cell+.pm-week-cell:nth-last-child(4n){border-inline-start:2px solid #a1b6c8}
+body.pak-enterprise .management-shell .pm-registry .pm-registry-table tr[data-team] td.pm-week-cell{background:#fff}
+body.pak-enterprise .management-shell .pm-registry .pm-registry-table tr[data-team]:hover td{background:#f1f6fb}
+body.pak-enterprise .management-shell .pm-registry .pm-registry-table :is(.pm-form-open,.pm-week-head,.pm-equipment-code){color:#1f4967}
+body.pak-enterprise .management-shell .pm-registry :is(.pm-registry-legend small,.pm-registry-table small,.pm-calendar-toolbar>span){color:#435f74;font-size:12px}
+body.pak-enterprise .management-shell .pm-registry .pm-registry-table .pm-meter-note{color:#815616!important}
+body.pak-enterprise .management-shell .pm-registry .pm-registry-table .pm-calendar-team{color:var(--team-ink)}
+body.pak-enterprise .management-shell .pm-registry .pm-week-mode button[aria-pressed=true]{color:white;background:#225b80}
+@media(max-width:960px){
+ .pm-registry .pm-registry-table :is(.pm-sticky-equipment,.pm-sticky-form){position:static;min-width:150px;width:150px}
+ .pm-registry .pm-registry-table thead :is(.pm-sticky-equipment,.pm-sticky-form){position:sticky;right:auto}
+}
+
+.pm-form-actions:has(.pm-form-archive) {display:flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:center}
+.pm-form-actions:has(.pm-form-archive) .button.small {padding:4px 8px;min-height:31px;white-space:nowrap;line-height:1.55}
+.pm-form-actions .pm-form-archive {color:#18587b;background:#eff7fd;border-color:#b9d6ec}

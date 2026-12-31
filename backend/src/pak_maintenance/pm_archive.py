@@ -1,4 +1,4 @@
-"""Immutable PM submissions and bounded, grade-free retrieval for PM planners.
+"""Immutable PM submissions and bounded, grade-free retrieval for planners and heads.
 
 Only execution answers and frozen human/equipment labels are copied. The large
 original layout remains in its immutable, foreign-keyed template revision.
@@ -15,11 +15,14 @@ from .pm_form_info import execution_sheet
 ARCHIVE_COLUMNS = ("id order_id workflow_revision template_id template_version plan_id plan_version asset_id performer_id supervisor_id submitted_by number title hall asset_code asset_name performer_name specialty work_date executed_at submitted_at body body_sha256 evidence_source").split()
 SUMMARY_COLUMNS = tuple(column for column in ARCHIVE_COLUMNS if column != "body")
 STATUS_SQL = "CASE WHEN a.workflow_revision<o.workflow_revision THEN 'superseded' ELSE o.status END"
+FINAL_SQL = "a.workflow_revision=o.workflow_revision AND o.status='completed'"
+ARCHIVE_JOIN = (" FROM pm_submission_archive a JOIN orders o ON o.id=a.order_id"
+                " JOIN pm_weekly_occurrences w ON w.order_id=a.order_id")
 
 
 def require_archive(user):
     if not may_view_pm_archive(user):
-        raise ApiError(403, "بایگانی برگه‌های PM فقط در دسترس کارشناس نت است.")
+        raise ApiError(403, "دسترسی به بایگانی برگه‌های PM مجاز نیست.")
 
 
 def _execution(c, body):
@@ -143,6 +146,8 @@ class PmArchiveService:
             raise ApiError(400, "وضعیت بایگانی نامعتبر است.")
         if status == "awaiting-approval":
             clauses.append("a.workflow_revision=o.workflow_revision AND o.status IN ('supervisor','head')")
+        elif status == "completed":
+            clauses.append(FINAL_SQL)
         elif status and status != "all":
             args["status"] = status
             clauses.append("(" + STATUS_SQL + ")=:status")
@@ -156,29 +161,58 @@ class PmArchiveService:
             planVersion=row["plan_version"], hall=row["hall"], assetId=row["asset_id"], assetCode=row["asset_code"],
             assetName=row["asset_name"], performerId=row["performer_id"], performerName=row["performer_name"],
             specialty=row["specialty"], workDate=row["work_date"], executedAt=row["executed_at"],
+            scheduledYear=row["persian_year"], scheduledMonth=row["month"], scheduledWeek=row["week"],
+            scheduledStart=row["start_utc"],
             submittedAt=row["submitted_at"], approvedAt=row["approved_at"], evidenceSource=row["evidence_source"],
             snapshotSha256=row["body_sha256"], lateExecution=row["executed_at"] >= row["end_utc"])
 
     @staticmethod
     def _select(body=False):
         columns = ARCHIVE_COLUMNS if body else SUMMARY_COLUMNS
-        return "SELECT " + ",".join("a." + key for key in columns) + ",o.status AS current_status," + STATUS_SQL + " AS archive_status,w.end_utc," + \
+        return "SELECT " + ",".join("a." + key for key in columns) + ",o.status AS current_status," + STATUS_SQL + " AS archive_status,w.persian_year,w.month,w.week,w.start_utc,w.end_utc," + \
             "(SELECT MAX(p.created_at) FROM approvals p WHERE p.order_id=a.order_id AND p.revision=a.workflow_revision AND p.stage='head' AND p.decision='approve') AS approved_at" + \
-            " FROM pm_submission_archive a JOIN orders o ON o.id=a.order_id JOIN pm_weekly_occurrences w ON w.order_id=a.order_id"
+            ARCHIVE_JOIN
 
-    def list_page(self, user, page=None, page_size=None, **filters):
+    def list_page(self, user, page=None, page_size=None, scheduled_year=None, scheduled_month=None,
+                  scheduled_week=None, **filters):
         require_archive(user)
         from .work_service import WorkService
         page, size = WorkService.page_bounds(page, page_size)
+        if user.role == "head":
+            if filters.get("status") not in (None, "", "all", "completed"):
+                raise ApiError(403, "دسترسی رئیس به برگه‌های دارای تأیید نهایی محدود است.")
+            filters["status"] = "completed"
+        # A late submission still belongs to the original issued slot. Never
+        # infer this from work_date, the current plan or a changed template.
+        by_month = scheduled_year is not None or scheduled_month is not None or scheduled_week is not None
+        if by_month and not (type(scheduled_year) is int and 1300 <= scheduled_year <= 1600
+                and type(scheduled_month) is int and 1 <= scheduled_month <= 12
+                and (scheduled_week is None or type(scheduled_week) is int and 1 <= scheduled_week <= 4)):
+            raise ApiError(400, "سال و ماه برنامه و هفتهٔ اول تا چهارم را بررسی کنید.")
         args, where = self._filters(**filters)
         args.update(size=size, offset=(page - 1) * size)
         with self.db.transaction(write=False) as c:
             from .security import assert_live_actor
             assert_live_actor(c, user, lock=False)
-            total = c.scalar("SELECT COUNT(*) FROM pm_submission_archive a JOIN orders o ON o.id=a.order_id WHERE " + where, args)
+            week_counts = None
+            if by_month:
+                where += " AND w.persian_year=:scheduled_year AND w.month=:scheduled_month"
+                args.update(scheduled_year=scheduled_year, scheduled_month=scheduled_month)
+                week_counts = [0, 0, 0, 0]
+                for item in c.query("SELECT w.week,COUNT(*) AS n" + ARCHIVE_JOIN +
+                                    " WHERE " + where + " GROUP BY w.week", args):
+                    week_counts[item["week"] - 1] = item["n"]
+                if scheduled_week is not None:
+                    where += " AND w.week=:scheduled_week"
+                    args["scheduled_week"] = scheduled_week
+                    total = week_counts[scheduled_week - 1]
+                else:
+                    total = sum(week_counts)
+            else:
+                total = c.scalar("SELECT COUNT(*)" + ARCHIVE_JOIN + " WHERE " + where, args)
             rows = c.query(self._select() + " WHERE " + where + " ORDER BY a.submitted_at DESC,a.id DESC LIMIT :size OFFSET :offset", args)
         return dict(items=[self._summary(row) for row in rows], total=total, page=page,
-                    pageSize=size, totalPages=(total + size - 1) // size)
+                    pageSize=size, totalPages=(total + size - 1) // size, weekCounts=week_counts)
 
     def detail(self, user, identifier):
         require_archive(user)
@@ -186,7 +220,9 @@ class PmArchiveService:
         with self.db.transaction(write=False) as c:
             from .security import assert_live_actor
             assert_live_actor(c, user, lock=False)
-            row = c.one(self._select(True) + " WHERE a.id=:id", dict(id=identifier))
+            final_only = user.role == "head"
+            row = c.one(self._select(True) + " WHERE a.id=:id" + (" AND " + FINAL_SQL if final_only else ""),
+                        dict(id=identifier))
             if row is None: raise ApiError(404, "برگه بایگانی پیدا نشد.")
             if hashlib.sha256(row["body"].encode("utf-8")).hexdigest() != row["body_sha256"]:
                 raise ApiError(409, "یکپارچگی نسخه بایگانی تأیید نشد.")
@@ -200,8 +236,13 @@ class PmArchiveService:
                 events = c.query("SELECT actor_name,details FROM audit WHERE entity='order' AND entity_id=:order AND actor_id=:actor AND action=:action AND created_at>=:stamp ORDER BY created_at,id LIMIT 2", dict(args, actor=approval["actorId"], action=approval["decision"], stamp=approval["createdAt"]))
                 matching = next((event for event in events if loads(event["details"]).get("approvalId") == approval["id"] or loads(event["details"]).get("revision") == row["workflow_revision"]), None)
                 if matching: approval["actorName"] = matching["actor_name"]
-            rows = c.query(self._select() + " WHERE a.order_id=:order ORDER BY a.workflow_revision DESC LIMIT 50", args)
-            revisions_total = c.scalar("SELECT COUNT(*) FROM pm_submission_archive WHERE order_id=:order", args)
+            if final_only:
+                rows, revisions_total = [row], 1
+                if snapshot.get("correction"):
+                    snapshot["correction"] = {"reason": snapshot["correction"].get("reason")}
+            else:
+                rows = c.query(self._select() + " WHERE a.order_id=:order ORDER BY a.workflow_revision DESC LIMIT 50", args)
+                revisions_total = c.scalar("SELECT COUNT(*) FROM pm_submission_archive WHERE order_id=:order", args)
             entry = self._summary(row)
             entry.update(submittedByName=snapshot.get("submittedByName"), **{key:snapshot.get("execution", {}).get(key) for key in ("startTime", "endTime", "durationMinutes")})
             result = dict(entry=entry, sheet=execution_sheet(sheet), results=snapshot.get("results", {}),
@@ -215,6 +256,8 @@ class PmArchiveService:
             return WorkService._without_personnel_scores(result)
 
     def original(self, user, identifier, seed_directory):
+        if not may_view_pm_archive(user) or user.role != "planner":
+            raise ApiError(403, "فایل منبع برگه فقط در اختیار کارشناس نت است.")
         detail = self.detail(user, identifier)
         from .pm_service import PmService
         return PmService._original(seed_directory, detail["sheet"])

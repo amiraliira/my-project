@@ -1,5 +1,5 @@
 export const pmMonths = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
-export interface ScheduleSlot { month: number; week: number; day?: number; startDate?: string; }
+export interface ScheduleSlot { month: number; week: number; day?: number; startDate?: string; issued?: boolean; }
 export interface WeekOverride { year:number; month:number; week:number; selected:boolean; }
 export interface PmRecurrence { mode: 'annual-slots' | 'source-period'; unit?: 'week' | 'month' | 'day'; anchorDate?: string; overrides?: WeekOverride[]; interval?: number; anchorYear?: number; anchorMonth?: number; week?: number; meterPolicy?: 'calendar-only' | 'meter-only' | 'whichever-first'; }
 export function persianYear(iso?: string) {
@@ -98,18 +98,83 @@ export function recurrenceSlots(recurrence: PmRecurrence | undefined, manual: Sc
  }
  return result;
 }
+
+// Source labels describe a company planning cycle. Explicit day rules already
+// saved in a plan are real dates and must never be reinterpreted while reading.
+const nominalDays:Readonly<Record<number,number>>={15:2,30:4,45:6,60:8,90:12};
+const monthNames=['ماهانه','دوماهه','سه‌ماهه','چهارماهه','پنج‌ماهه','شش‌ماهه','هفت‌ماهه','هشت‌ماهه','نه‌ماهه','ده‌ماهه','یازده‌ماهه','سالانه'];
+const monthClasses=['monthly','bimonthly','quarterly','four-monthly','five-monthly','six-monthly','seven-monthly','eight-monthly','nine-monthly','ten-monthly','eleven-monthly','annual'];
+const format=(value:number)=>value.toLocaleString('fa-IR',{useGrouping:false});
+export function weekNumber(month:number,week:number){return (month-1)*4+week;}
+export function calendarWeeks(rule?:Partial<PmRecurrence>|null){
+ if(!rule?.interval||rule.mode==='annual-slots')return undefined;
+ return rule.unit==='month'?rule.interval*4:rule.unit==='week'?rule.interval:undefined;
+}
+export function calendarTeam(specialty?:string){
+ const label=specialty?.trim().replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/أ/g,'ا');
+ return label==='برق'?'electrical':label==='مکانیک'?'mechanical':label==='تاسیسات'||label==='انرژی'?'utilities':'other';
+}
+export function calendarSlot(form:{slots:ScheduleSlot[];dueSlots?:ScheduleSlot[]}|null,month:number,week:number) {
+ return (form?.dueSlots??form?.slots)?.find(s=>s.month===month&&s.week===week);
+}
+function companyLabel(weeks:number) {
+ if(weeks===1)return 'هفتگی';
+ if(weeks===2)return 'دوهفته‌ای (۱۵ روزه)';
+ if(weeks===6)return 'شش‌هفته‌ای (۴۵ روزه)';
+ if(weeks%4===0){
+  const months=weeks/4;
+  return monthNames[months-1]||(months%12===0?'هر '+format(months/12)+' سال':'هر '+format(months)+' ماه');
+ }
+ return 'هر '+format(weeks)+' هفته';
+}
+export const periodChoices:[string,string][]=[
+ ['week:1',companyLabel(1)],['week:2',companyLabel(2)],['month:1',companyLabel(4)],['week:6',companyLabel(6)],
+ ...monthNames.slice(1).map((name,i):[string,string]=>['month:'+(i+2),name]),
+ ['day:20','هر ۲۰ روز تقویمی'],['day:150','هر ۱۵۰ روز تقویمی']
+];
+export const templatePeriods=periodChoices.map(([key,label])=>({
+ label,value:({'week:2':'۱۵ روزه','week:6':'۴۵ روزه','day:20':'۲۰ روزه','day:150':'۱۵۰ روزه'} as Record<string,string>)[key]||label
+}));
+export function periodChoice(rule:PmRecurrence) {
+ if(rule.mode==='annual-slots')return 'manual';
+ const weeks=calendarWeeks(rule);
+ const value=weeks&&weeks%4===0?'month:'+weeks/4:rule.unit+':'+rule.interval;
+ return periodChoices.some(([id])=>id===value)?value:'custom';
+}
 export function recurrenceLabel(value?: PmRecurrence) {
- if (!value || value.mode==='annual-slots') return 'انتخاب هفته‌ها از تقویم';
+ if (!value || value.mode==='annual-slots') return 'هفته‌های انتخابی';
  const interval=value.interval||1;
- if(value.unit==='day')return 'هر '+interval.toLocaleString('fa-IR')+' روز';
- if(value.unit==='week')return interval===1?'هفتگی':`هر ${interval.toLocaleString('fa-IR')} هفتهٔ برنامه`;
- return interval===1?'ماهانه':interval===12?'سالانه':`هر ${interval.toLocaleString('fa-IR')} ماه`;
+ if(value.unit==='day')return 'هر '+format(interval)+' روز تقویمی';
+ if(value.unit==='week')return companyLabel(interval);
+ return interval===1?'ماهانه':interval===12?'سالانه':'هر '+format(interval)+' ماه';
+}
+export function sourceSuggestion(value?:Partial<PmRecurrence>|null){
+ if(value?.unit==='day'&&value.interval&&nominalDays[value.interval]){
+  return {unit:'week' as const,interval:nominalDays[value.interval]};
+ }
+ return value;
+}
+/** Change only the requested cadence. Never discard week edits or re-anchor an existing pattern to today. */
+export function changePeriod(rule:PmRecurrence,choice:string,fallbackDate:string,manual:ScheduleSlot[]=[]):PmRecurrence {
+ const edits=rule.overrides?.length?{overrides:rule.overrides}:{};
+ if(choice==='manual')return {mode:'annual-slots',...edits};
+ const [unit,amount]=choice.split(':') as [NonNullable<PmRecurrence['unit']>,string];
+ const base:PmRecurrence={mode:'source-period',unit,interval:Number(amount),meterPolicy:'calendar-only',...edits};
+ const previous=rule.mode==='source-period'&&validRule(rule);
+ const date=previous&&rule.unit==='day'?rule.anchorDate!:fallbackDate;
+ if(unit==='day')return {...base,anchorDate:date};
+ if(previous&&rule.unit!=='day')return {...base,anchorYear:rule.anchorYear,anchorMonth:rule.anchorMonth,week:rule.week};
+ if(rule.mode==='annual-slots'&&manual.length){
+  const first=[...manual].sort((a,b)=>weekNumber(a.month,a.week)-weekNumber(b.month,b.week))[0];
+  return {...base,anchorYear:persianYear(fallbackDate),anchorMonth:first.month,week:first.week};
+ }
+ return {...base,...firstWeekOnOrAfter(date)};
 }
 /** Existing source calendar slots and approved chief changes take precedence over an initial period suggestion. */
 export function initialRecurrence(plan:{recurrence?:PmRecurrence;slots:ScheduleSlot[];sourcePeriodSuggestion?:Partial<PmRecurrence>|null;startDate?:string;version?:number;mappingConfirmed?:boolean}, fallbackDate:string):PmRecurrence {
  const existing=plan.recurrence||{mode:'annual-slots'};
  if(existing.mode==='source-period'||existing.overrides?.length||plan.slots.length||(plan.version||1)>1||plan.mappingConfirmed)return {...existing};
- const suggestion=plan.sourcePeriodSuggestion;
+ const suggestion=sourceSuggestion(plan.sourcePeriodSuggestion);
  if(suggestion?.unit==='day'){
   const rule:PmRecurrence={mode:'source-period',unit:'day',interval:suggestion.interval,anchorDate:plan.startDate||fallbackDate,meterPolicy:'calendar-only'};
   return validRule(rule)?rule:{...existing};
@@ -119,16 +184,20 @@ export function initialRecurrence(plan:{recurrence?:PmRecurrence;slots:ScheduleS
  const first=firstWeekOnOrAfter(start>fallbackDate?start:fallbackDate);
  return {mode:'source-period',unit:suggestion.unit,interval:suggestion.interval,anchorYear:suggestion.anchorYear||first.anchorYear,anchorMonth:suggestion.anchorMonth||first.anchorMonth,week:suggestion.week||first.week,meterPolicy:'calendar-only'};
 }
-export const periodLabels: Record<string,string>={weekly:'هفتگی','days-15':'هر ۱۵ روز','days-45':'هر ۴۵ روز',monthly:'ماهانه',bimonthly:'دوماهه',quarterly:'سه‌ماهه','six-monthly':'شش‌ماهه','ten-monthly':'ده‌ماهه',annual:'سالانه','day-interval':'دوره برحسب روز','multi-year':'چندساله','other-monthly':'سایر دوره‌های ماهیانه',other:'سایر دوره‌ها',unknown:'دوره نامشخص'};
-export function formPeriodGroup(form:{periodClass?:string;periodLabel?:string;period?:string;intervalMonths?:number;intervalDays?:number}) {
+export const periodLabels: Record<string,string>={
+ weekly:companyLabel(1),biweekly:companyLabel(2),monthly:companyLabel(4),'six-weekly':companyLabel(6),
+ ...Object.fromEntries(monthClasses.slice(1).map((key,i)=>[key,monthNames[i+1]])),
+ 'day-interval':'دوره برحسب روز','multi-year':'چندساله','other-monthly':'سایر دوره‌های ماهیانه',other:'سایر دوره‌ها',unknown:'دوره نامشخص'
+};
+export function formPeriodGroup(form:{periodClass?:string;periodLabel?:string;period?:string;intervalMonths?:number;intervalDays?:number;intervalWeeks?:number}) {
  const kind=form.periodClass||'unknown',months=form.intervalMonths,days=form.intervalDays;
- const format=(value:number)=>value.toLocaleString('fa-IR');
- if(Number.isInteger(days)&&(days||0)>0)return {key:kind+':days:'+days,label:`هر ${format(days!)} روز`};
- if(Number.isInteger(months)&&(months||0)>0){const named:Record<number,string>={1:'ماهانه',2:'دوماهه',3:'سه‌ماهه',6:'شش‌ماهه',10:'ده‌ماهه',12:'سالانه'};return {key:kind+':months:'+months,label:named[months!]||(months!%12===0?`هر ${format(months!/12)} سال`:`هر ${format(months!)} ماه`)};}
+ const weeks= form.intervalWeeks || (days?nominalDays[days]:months?months*4:undefined);
+ if(weeks&&Number.isInteger(weeks)&&weeks>0)return {key:'weeks:'+weeks,label:companyLabel(weeks)};
+ if(days&&Number.isInteger(days)&&days>0)return {key:'days:'+days,label:'هر '+format(days)+' روز تقویمی'};
  if(kind==='weekly'){
-  const label=form.period?.trim();
-  if(label&&/^هر\s*[0-9۰-۹٠-٩]+\s*هفته$/.test(label))return {key:kind+':'+label,label};
-  return {key:kind,label:'هفتگی'};
+  const text=(form.period||'').replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)%16));
+  const n=Number(text.match(/(\d+)\s*هفته/)?.[1])||1;
+  return {key:'weeks:'+n,label:companyLabel(n)};
  }
  const label=form.periodLabel||form.period||periodLabels[kind]||'دوره در برگه مشخص نشده';return {key:kind+':'+label,label};
 }

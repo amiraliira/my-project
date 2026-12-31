@@ -8,6 +8,7 @@ from pak_maintenance.common import ApiError
 from pak_maintenance.master_data import MasterDataService
 import test_pm_service as fixtures
 from test_pm_service import INSTANT
+from pm_test_issue import release_week
 
 
 class OwnerRecoveryTests(unittest.TestCase):
@@ -98,12 +99,14 @@ class OwnerRecoveryTests(unittest.TestCase):
         data = dict(requestKey=str(uuid4()), reason="Go live", startDate="2026-09-23", plans=selected)
         with patch.object(self.db, "_open", wraps=self.db._open) as opened:
             result = self.setup.activate(head, data, INSTANT)
-        self.assertEqual((result["activated"], result["generated"]), (6, 6))
+        self.assertEqual((result["activated"], result["generated"]), (6, 0))
         self.assertEqual(result["items"][-1]["status"], "failed")
-        # Six writes plus a bounded number of claim, snapshot, conflict and issuance reads.
+        # Six writes plus a bounded number of claim, snapshot and conflict reads.
         self.assertLessEqual(opened.call_count, 12)
         replay = self.setup.activate(head, data, INSTANT)
         self.assertEqual((replay["alreadyApplied"], replay["generated"]), (6, 0))
         self.assertEqual(replay["items"][-1]["status"], "failed")
+        self.assertEqual(self.setup.build(INSTANT)["summary"]["issued"], 0)
+        self.assertEqual(release_week(self.db, head, 1405, 7, 1, INSTANT), 6)
         self.assertEqual(self.setup.build(INSTANT)["summary"]["issued"], 6)
 

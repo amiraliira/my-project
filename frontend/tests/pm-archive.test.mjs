@@ -12,7 +12,7 @@ function compile(name, imports = {}) {
  for (const [name, replacement] of Object.entries(imports)) code = code.replaceAll(JSON.stringify(name), JSON.stringify(replacement)).replaceAll("'" + name + "'", JSON.stringify(replacement));
  return code;
 }
-const archiveUrl = encode(compile('pmArchiveModel.ts')), permissionsUrl = encode(compile('permissions.ts'));
+const archiveUrl = encode(compile('pmArchiveModel.ts', { './pmSchedule': encode(compile('pmSchedule.ts')) })), permissionsUrl = encode(compile('permissions.ts'));
 const archive = await import(archiveUrl), permissions = await import(permissionsUrl);
 const uiUrl = encode(`export const num = value => String(value ?? 0), dateFa = value => value || '—';`);
 const sheetUrl = encode(`import {createElement as h} from ${JSON.stringify(resolve('react'))}; export const PmSheetView=({sheet,results,onResults})=>h('div',{'data-snapshot-version':sheet.version,'data-editable':Boolean(onResults)},sheet.title,' ',results.result);`);
@@ -20,9 +20,62 @@ const { default: Document } = await import(encode(compile('PmArchiveDocument.tsx
 const entry = { id: 'archive-1', orderId: 'order-1', number: 'PM-1405-007', title: 'بازدید ماهانهٔ پمپ', status: 'supervisor', currentStatus: 'supervisor', workflowRevision: 3, templateVersion: 2, planVersion: 5, hall: 'فرایند', assetCode: 'PM-106', assetName: 'پمپ فرایند', performerId: 'person-1', performerName: 'تکنسین آزمون', specialty: 'مکانیک', workDate: '2026-10-01', submittedAt: '2026-10-01T08:30:00Z', submittedByName: 'ثبت‌کنندهٔ آزمون', approvedAt: null };
 const detail = { entry, sheet: { title: 'قالب صادرشدهٔ قدیمی', version: 2 }, results: { result: 'نتیجهٔ ثبت‌شدهٔ قدیمی <script>alert(1)</script>' }, execution: { description: 'بازدید و بررسی آب‌بند', workDate: '2026-10-01', startTime: '08:00', endTime: '09:00', durationMinutes: 60, participants: [{ personId: 'person-1', personName: 'تکنسین آزمون', specialty: 'مکانیک', minutes: 60 }], parts: [] }, approvals: [], revisions: [] };
 
-test('only the confirmed PM expert role can open archive UI', () => {
+test('the selected sheet stays scoped across clearing filters, changing weeks and paging', () => {
+ const id = 'form-برق & 1';
+ for (const filters of [archive.emptyArchiveFilters(),{...archive.emptyArchiveFilters(),scheduledYear:'1405',scheduledMonth:'10',scheduledWeek:'3',status:'all'}]) {
+  const params = new URL('http://localhost'+archive.archivePath(filters, 2, id)).searchParams;
+  assert.equal(params.get('templateId'),id);
+  assert.equal(params.get('status'),'completed');
+  assert.equal(params.get('page'),'2');
+  assert.equal(params.get('scheduledWeek')||'',filters.scheduledWeek);
+ }
+ assert.throws(()=>archive.archivePath(archive.emptyArchiveFilters(),1,' '));
+});
+
+test('planner and technical head have archive UI', () => {
  assert.equal(permissions.mayViewPmArchive('planner'), true);
- for (const role of ['technician', 'supervisor', 'head', 'manager', 'admin', '', 'unknown']) assert.equal(permissions.mayViewPmArchive(role), false);
+ assert.equal(permissions.mayViewPmArchive('head'), true);
+ for (const role of ['technician', 'supervisor', 'manager', 'admin', '', 'unknown']) assert.equal(permissions.mayViewPmArchive(role), false);
+});
+
+test('weekly archive uses the frozen Persian slot, independently from the work date', () => {
+ const month = archive.archiveCalendar('2026-12-26');
+ assert.deepEqual(month, { scheduledYear:'1405', scheduledMonth:'10', scheduledWeek:'' });
+ const filters = { ...archive.emptyArchiveFilters(), ...month, scheduledWeek:'1', status:'completed' };
+ const query = new URL('http://localhost' + archive.archivePath(filters, 1)).searchParams;
+ for (const key of ['scheduledYear','scheduledMonth','scheduledWeek','status']) assert.equal(query.get(key), filters[key]);
+ assert.equal(query.has('from'), false);
+ assert.equal(archive.archiveSlot({}), '');
+ const archived = { ...detail, entry:{...entry, scheduledYear:1405, scheduledMonth:10, scheduledWeek:1, scheduledStart:'2026-12-26T00:00:00Z', status:'completed', evidenceSource:'supervisor-correction-snapshot'}, correction:{ reason:'اصلاح نهایی' } };
+ const html = renderToStaticMarkup(h(Document, { detail:archived, openRevision: () => {} }));
+ for (const text of ['هفتهٔ اول دی ۱۴۰۵', '2026-12-26', '2026-10-01', 'اصلاح نهایی']) assert.ok(html.includes(text), text);
+ assert.doesNotMatch(html,/نسخهٔ پیش از این اصلاح|undefined/);
+});
+
+test('four Dey folders reflect all counts while only the planner can browse revision statuses', async () => {
+ const mockUi = encode(`
+   export const Icon=()=>null, Loading=Icon, Empty=Icon, ErrorBox=Icon, Modal=Icon, SearchInput=Icon;
+   export const Field=({children})=>children, useDebounce=f=>f, dateFa=d=>d, num=String, todayIso=()=>'2026-12-26';
+   export const useResource=path=>{
+    if(!path.includes('scheduledYear=1405')||!path.includes('scheduledMonth=10')||!path.includes('status=completed'))throw Error(path);
+    return {data:{items:[],total:10,weekCounts:[1,2,3,4]}};
+   };
+ `);
+ const pageUrl = encode(compile('PmArchive.tsx', {
+  'react': resolve('react'), 'react/jsx-runtime': resolve('react/jsx-runtime'), './ui':mockUi,
+  './pmArchiveModel': archiveUrl, './permissions': permissionsUrl, './pmSchedule': encode(compile('pmSchedule.ts')),
+  './Catalog': encode('export const emptyPage=()=>({}), CatalogSelect=()=>null, PageControls=CatalogSelect;'),
+  './JalaliDate': encode('export const JalaliDate=()=>null;'), './PmArchiveDocument': encode('export default ()=>null;'),
+  './pm-archive.css': encode('export {};')
+ }));
+ const {default: Page} = await import(pageUrl);
+ for (const role of ['head','planner']) {
+  const html = renderToStaticMarkup(h(Page, {context:{user:{role},boot:{locations:[]}}}));
+  for (const [i, ordinal] of ['اول','دوم','سوم','چهارم'].entries())
+   assert.ok(html.includes('هفتهٔ ' + ordinal + ' دی<b>' + (i + 1) + '</b>'));
+  assert.match(html,/کل ماه<b>10<\/b>/);
+  assert.equal(html.includes('همهٔ وضعیت‌ها'), role === 'planner');
+ }
 });
 
 test('archive query is bounded and encodes identity/date filters without downloading full history', () => {

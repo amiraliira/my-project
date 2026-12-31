@@ -7,6 +7,7 @@ from pak_maintenance import pm_form_info as info
 from pak_maintenance.common import ApiError, dumps, loads
 import test_pm_governance as fixtures
 from test_pm_service import INSTANT
+from pm_test_issue import release_week
 
 
 def original_sheet():
@@ -76,7 +77,7 @@ class LubricationPostgresTests(unittest.TestCase):
                           dict(version=1, reason="تأیید برگه", assetId="a", supervisorId="sm",
                                startDate="2026-09-23", slots=[dict(month=7, week=1)],
                                active=True, mappingConfirmed=True), INSTANT)
-        self.assertEqual(self.pm.generate(INSTANT), 1)
+        self.assertEqual(release_week(self.db, self.users["head"], 1405, 7, 1, INSTANT), 1)
         with self.db.transaction(write=False) as c:
             order_id = c.scalar("SELECT order_id FROM pm_weekly_occurrences")
         assigned = self.pm.assign(self.users["sm"], order_id, dict(version=1, assigneeId="tech"))
